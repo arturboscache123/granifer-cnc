@@ -2,7 +2,7 @@
 (function () {
   const CFG = window.RBI_CONFIG || {};
   const LS_KEY = "rbi_db_v1";
-  const COLLS = ["meta", "users", "models", "items", "bom", "templates", "clients", "machines", "purchases", "moves", "log", "photos"];
+  const COLLS = ["meta", "users", "models", "items", "bom", "templates", "clients", "machines", "purchases", "moves", "log", "photos", "docs", "maint"];
 
   const DB = {
     mode: CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY ? "supabase" : "local",
@@ -170,15 +170,15 @@
     _urls: {},
     async putPhotoBlob(path, blob) {
       if (this.mode === "supabase") {
-        const { error } = await this.sb.storage.from("fotos").upload(path, blob, { contentType: blob.type || "image/jpeg", upsert: true });
-        if (error) { alert("Erro ao enviar foto: " + error.message); throw error; }
+        const { error } = await this.sb.storage.from(bucketFor(path)).upload(path, blob, { contentType: blob.type || "application/octet-stream", upsert: true });
+        if (error) { alert("Erro ao enviar arquivo: " + error.message + (/size|large/i.test(error.message) ? " (arquivo grande demais para o plano do Supabase)" : "")); throw error; }
       } else await idbOp("readwrite", (st) => st.put(blob, path));
     },
     async photoURL(path) {
       if (this._urls[path]) return this._urls[path];
       let url = "";
       if (this.mode === "supabase") {
-        const { data } = await this.sb.storage.from("fotos").createSignedUrl(path, 3600 * 6);
+        const { data } = await this.sb.storage.from(bucketFor(path)).createSignedUrl(path, 3600 * 6);
         url = data ? data.signedUrl : "";
       } else {
         const blob = await idbOp("readonly", (st) => st.get(path));
@@ -188,12 +188,12 @@
       return url;
     },
     async getPhotoBlob(path) {
-      if (this.mode === "supabase") { const { data } = await this.sb.storage.from("fotos").download(path); return data; }
+      if (this.mode === "supabase") { const { data } = await this.sb.storage.from(bucketFor(path)).download(path); return data; }
       return idbOp("readonly", (st) => st.get(path));
     },
     async delPhotoBlob(path) {
       delete this._urls[path];
-      if (this.mode === "supabase") await this.sb.storage.from("fotos").remove([path]);
+      if (this.mode === "supabase") await this.sb.storage.from(bucketFor(path)).remove([path]);
       else await idbOp("readwrite", (st) => st.delete(path));
     },
 
@@ -201,9 +201,12 @@
       const out = { app: "rbi", version: 2, exported: new Date().toISOString(), data: this.data };
       if (withPhotos) {
         out.photoData = {};
-        for (const ph of this.all("photos")) {
-          const b = await this.getPhotoBlob(ph.path).catch(() => null);
-          if (b) out.photoData[ph.path] = await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
+        const paths = this.all("photos").map((x) => x.path)
+          .concat(...this.all("docs").map((d) => (d.files || []).map((f) => f.path)))
+          .concat(...this.all("maint").map((d) => (d.files || []).map((f) => f.path)));
+        for (const path of paths) {
+          const b = await this.getPhotoBlob(path).catch(() => null);
+          if (b) out.photoData[path] = await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
         }
       }
       return JSON.stringify(out);
@@ -293,6 +296,8 @@
   };
   DB.DEFAULT_CHECKLISTS = DEFAULT_CHECKLISTS;
 
+  // documentos e manutenções vão para o bucket "arquivos"; fotos dos checklists para "fotos"
+  function bucketFor(path) { return /^(doc|man)\//.test(path) ? "arquivos" : "fotos"; }
   function idb() {
     return new Promise((res, rej) => {
       const r = indexedDB.open("rbi_fotos", 1);

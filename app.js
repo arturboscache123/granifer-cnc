@@ -14,10 +14,10 @@
   // ---------------- papéis e permissões ----------------
   const ROLES = {
     admin: { label: "Administrador", perms: ["*"] },
-    compras: { label: "Compras / Planejamento", perms: ["maq.criar", "maq.editar", "maq.datas", "maq.estrutura", "maq.eletrica", "maq.instalacao", "compras", "estoque", "estoque.rafael", "baixa", "clientes", "ck.*", "bom.estrutura", "foto"] },
+    compras: { label: "Compras / Planejamento", perms: ["maq.criar", "maq.editar", "maq.datas", "maq.estrutura", "maq.eletrica", "maq.instalacao", "compras", "estoque", "estoque.rafael", "baixa", "clientes", "ck.*", "bom.estrutura", "foto", "docs", "manut"] },
     estrutura: { label: "Montagem da estrutura", perms: ["ck.material", "ck.estrutura", "maq.estrutura", "estoque.rafael", "bom.estrutura", "foto"] },
-    eletrica: { label: "Montagem elétrica", perms: ["ck.material", "ck.eletrica", "ck.testes", "maq.eletrica", "foto"] },
-    instalador: { label: "Instalação", perms: ["ck.expedicao", "ck.instalacao", "maq.instalacao", "foto"] },
+    eletrica: { label: "Montagem elétrica", perms: ["ck.material", "ck.eletrica", "ck.testes", "maq.eletrica", "foto", "manut"] },
+    instalador: { label: "Instalação", perms: ["ck.expedicao", "ck.instalacao", "maq.instalacao", "foto", "manut"] },
     leitura: { label: "Somente consulta", perms: [] },
   };
   function can(p) {
@@ -133,7 +133,9 @@
     { h: "agenda", label: "Agenda", icon: "▦", show: () => true },
     { h: "compras", label: "Compras", icon: "🛒", show: () => can("compras") },
     { h: "estoque", label: "Estoque", icon: "▤", show: () => true },
-    { h: "clientes", label: "Clientes", icon: "☺", show: () => can("clientes") || can("maq.instalacao") },
+    { h: "clientes", label: "Clientes", icon: "☺", show: () => true },
+    { h: "documentos", label: "Documentos e projetos", icon: "🗂", show: () => true },
+    { h: "manutencoes", label: "Manutenções", icon: "🔧", show: () => true },
     { h: "modelos", label: "Modelos e listas", icon: "◫", show: () => true },
     { h: "usuarios", label: "Usuários", icon: "⚿", show: isAdmin },
     { h: "backup", label: "Backup", icon: "⇩", show: isAdmin },
@@ -144,7 +146,7 @@
     const p = page || "painel";
     renderShell(p);
     const main = $("#main");
-    const views = { processo: vProcesso, painel: vPainel, maquinas: vMaquinas, maquina: vMaquina, agenda: vAgenda, compras: vCompras, estoque: vEstoque, clientes: vClientes, modelos: vModelos, modelo: vModelo, usuarios: vUsuarios, backup: vBackup, etiqueta: vEtiqueta };
+    const views = { processo: vProcesso, painel: vPainel, maquinas: vMaquinas, maquina: vMaquina, agenda: vAgenda, compras: vCompras, estoque: vEstoque, clientes: vClientes, cliente: vCliente, documentos: vDocumentos, manutencoes: vManutencoes, modelos: vModelos, modelo: vModelo, usuarios: vUsuarios, backup: vBackup, etiqueta: vEtiqueta };
     const nav = NAV.find((n) => n.h === p);
     if (nav && !nav.show()) { main.innerHTML = `<div class="card">Sem permissão para esta área.</div>`; return; }
     const y = window.scrollY, key = p + "/" + (id || "");
@@ -167,7 +169,7 @@
           <button class="btn ghost sm" onclick="A.logout()">Sair</button>
         </div>
       </header>
-      <nav class="side">${NAV.filter((n) => n.show()).map((n) => `<a href="#/${n.h}" class="${active === n.h || (active === "maquina" && n.h === "maquinas") || (active === "modelo" && n.h === "modelos") ? "on" : ""}" onclick="document.body.classList.remove('nav-open')"><span>${n.icon}</span>${n.label}</a>`).join("")}</nav>
+      <nav class="side">${NAV.filter((n) => n.show()).map((n) => `<a href="#/${n.h}" class="${active === n.h || (active === "maquina" && n.h === "maquinas") || (active === "modelo" && n.h === "modelos") || (active === "cliente" && n.h === "clientes") ? "on" : ""}" onclick="document.body.classList.remove('nav-open')"><span>${n.icon}</span>${n.label}</a>`).join("")}</nav>
       <main id="main"></main>`;
   }
 
@@ -338,13 +340,16 @@
     const m = DB.get("machines", id);
     if (!m) { el.innerHTML = `<div class="card">Máquina não encontrada. <a href="#/maquinas">Voltar</a></div>`; return; }
     const nPh = DB.all("photos").filter((x) => x.machine === m.id).length;
-    const tabs = [["dados", "Dados e prazos"], ["material", "Lista de material"], ["checklists", "Checklists"], ["fotos", `Fotos (${nPh})`], ["historico", "Histórico"]];
+    const tabs = [["dados", "Dados e prazos"], ["material", "Lista de material"], ["checklists", "Checklists"], ["fotos", `Fotos (${nPh})`], ["docs", `Documentos (${docsForMachine(m).length})`], ["manut", `Manutenções (${DB.all("maint").filter((x) => x.machine === m.id).length})`], ["historico", "Histórico"]];
     const step = stepOf(m), si = STEPS.indexOf(step);
     let body = "";
     if (mTab === "dados") body = machineForm(m);
     if (mTab === "material") body = machineMaterial(m);
     if (mTab === "checklists") body = machineChecklists(m);
     if (mTab === "fotos") body = machinePhotos(m);
+    if (mTab === "docs") body = `<div class="row-actions"><span class="muted small">Documentos desta máquina, do cliente ${esc(clientName(m.client))} e os padrão do modelo ${esc(modelName(m.model))}.</span><span class="grow"></span>
+        ${can("docs") ? `<button class="btn" onclick="A.linkDoc('machine','${m.id}')">Vincular documento existente</button><button class="btn primary" onclick="A.editDoc('',{machines:['${m.id}'],clients:${m.client ? `['${m.client}']` : "[]"},model:'${m.model}'})">+ Enviar documento</button>` : ""}</div>` + docTable(docsForMachine(m), { machine: m.id });
+    if (mTab === "manut") body = `<div class="row-actions"><span class="grow"></span>${can("manut") ? `<button class="btn primary" onclick="A.editMaint('','${m.id}')">+ Nova manutenção</button>` : ""}</div>` + maintTable(DB.all("maint").filter((x) => x.machine === m.id), false);
     if (mTab === "historico") {
       const logs = DB.all("log").filter((l) => l.ref === m.id).sort((a, b) => b.at.localeCompare(a.at));
       body = logs.length ? `<ul class="list">${logs.map((l) => `<li><b>${fmtDT(l.at)}</b> · ${esc(l.user)} — ${esc(l.text)}</li>`).join("")}</ul>` : `<p class="muted">Sem registros.</p>`;
@@ -460,6 +465,11 @@
     machines().filter((m) => !m.cancelled).forEach((m) => Object.entries(EV).forEach(([k, e]) => {
       if (m[k]) out.push({ date: m[k], label: e.label, color: e.color, m, done: e.done ? !!m[e.done] : m[k] < today(), key: k });
     }));
+    DB.all("maint").forEach((x) => {
+      const m = DB.get("machines", x.machine); if (!m) return;
+      if (x.date) out.push({ date: x.date, label: "Manutenção " + (x.type || ""), color: "#db2777", m, done: x.status === "Concluída" || x.status === "Cancelada", key: "maint" });
+      if (x.nextDate) out.push({ date: x.nextDate, label: "Próxima preventiva", color: "#f472b6", m, done: DB.all("maint").some((y) => y.machine === x.machine && y.date >= x.nextDate && y.id !== x.id), key: "maintNext" });
+    });
     return out;
   }
   let calMonth = today().slice(0, 7);
@@ -478,7 +488,7 @@
     const t = today();
     const upcoming = evs.filter((e) => e.date >= t && !e.done).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 40);
     el.innerHTML = `
-      <div class="page-head"><h1>Agenda</h1><div class="legend">${Object.values(EV).map((e) => `<span><i style="background:${e.color}"></i>${e.label}</span>`).join("")}</div></div>
+      <div class="page-head"><h1>Agenda</h1><div class="legend">${Object.values(EV).concat([{ label: "Manutenção", color: "#db2777" }, { label: "Próxima preventiva", color: "#f472b6" }]).map((e) => `<span><i style="background:${e.color}"></i>${e.label}</span>`).join("")}</div></div>
       <div class="card">
         <div class="cal-head"><button class="btn" onclick="A.cal(-1)">‹</button><h2>${first.toLocaleDateString("pt-BR", { month: "long", year: "numeric" })}</h2><button class="btn" onclick="A.cal(1)">›</button><button class="btn ghost" onclick="A.cal(0)">Hoje</button></div>
         <div class="cal"><div class="cal-w">Seg</div><div class="cal-w">Ter</div><div class="cal-w">Qua</div><div class="cal-w">Qui</div><div class="cal-w">Sex</div><div class="cal-w">Sáb</div><div class="cal-w">Dom</div>${cells}</div>
@@ -591,10 +601,10 @@
     const draw = () => {
       let list = DB.all("clients").sort((a, b) => (a.code || "").localeCompare(b.code || ""));
       if (cq) list = list.filter((c) => Object.values(c).join(" ").toLowerCase().includes(cq.toLowerCase()));
-      $("#clist").innerHTML = `<div class="tbl-wrap"><table><thead><tr><th>Nº cliente</th><th>Nome</th><th>CNPJ/CPF</th><th>Cidade</th><th>Contato</th><th>Máquinas</th></tr></thead><tbody>${list.map((c) => {
+      $("#clist").innerHTML = `<div class="tbl-wrap"><table><thead><tr><th>Nº cliente</th><th>Nome</th><th>CNPJ/CPF</th><th>Cidade</th><th>Contato</th><th>Máquinas</th><th class="r">Docs</th><th class="r">Manut.</th></tr></thead><tbody>${list.map((c) => {
         const ms = machines().filter((m) => m.client === c.id);
-        return `<tr onclick="A.editClient('${c.id}')"><td><b>${esc(c.code)}</b></td><td>${esc(c.name)}</td><td>${esc(c.doc || "")}</td><td>${esc([c.city, c.uf].filter(Boolean).join("/"))}</td><td>${esc(c.contact || "")} ${esc(c.phone || "")}</td><td>${ms.map((m) => `<a href="#/maquina/${m.id}" onclick="event.stopPropagation()">${esc(m.number)}</a>`).join(", ")}</td></tr>`;
-      }).join("") || `<tr><td colspan="6" class="muted">Nenhum cliente cadastrado.</td></tr>`}</tbody></table></div>`;
+        return `<tr onclick="location.hash='#/cliente/${c.id}'"><td><b>${esc(c.code)}</b></td><td>${esc(c.name)}</td><td>${esc(c.doc || "")}</td><td>${esc([c.city, c.uf].filter(Boolean).join("/"))}</td><td>${esc(c.contact || "")} ${esc(c.phone || "")}</td><td>${ms.map((m) => `<a href="#/maquina/${m.id}" onclick="event.stopPropagation()">${esc(m.number)}</a>`).join(", ")}</td><td class="r">${docsForClient(c.id).length}</td><td class="r">${DB.all("maint").filter((x) => ms.some((m) => m.id === x.machine)).length}</td></tr>`;
+      }).join("") || `<tr><td colspan="8" class="muted">Nenhum cliente cadastrado.</td></tr>`}</tbody></table></div>`;
     };
     el.innerHTML = `<div class="page-head"><h1>Clientes</h1>${can("clientes") ? `<button class="btn primary" onclick="A.editClient('')">+ Novo cliente</button>` : ""}</div>
       <div class="card filters"><input placeholder="Buscar cliente…" value="${esc(cq)}" oninput="A.cq(this.value)"></div><div class="card" id="clist"></div>`;
@@ -682,10 +692,10 @@
     el.innerHTML = `<div class="page-head"><h1>Backup e exportação</h1></div>
       <div class="card"><h2>Cópia de segurança</h2><p>Baixe um arquivo com todos os dados. Faça isso toda semana se estiver no modo local.</p>
         <button class="btn primary" onclick="A.exportAll(false)">Baixar backup (.json)</button>
-        <button class="btn" onclick="A.exportAll(true)">Baixar backup com fotos</button>
+        <button class="btn" onclick="A.exportAll(true)">Baixar backup com fotos e arquivos</button>
         <label class="btn">Restaurar backup<input type="file" accept=".json" hidden onchange="A.importAll(this.files[0])"></label></div>
       <div class="card"><h2>Exportar para Excel (CSV)</h2>
-        <button class="btn" onclick="A.exportCSV('items')">Estoque</button> <button class="btn" onclick="A.exportCSV('machines')">Máquinas</button> <button class="btn" onclick="A.exportCSV('clients')">Clientes</button> <button class="btn" onclick="A.exportCSV('purchases')">Pedidos de compra</button> <button class="btn" onclick="A.exportCSV('bom')">Listas de material</button></div>
+        <button class="btn" onclick="A.exportCSV('items')">Estoque</button> <button class="btn" onclick="A.exportCSV('machines')">Máquinas</button> <button class="btn" onclick="A.exportCSV('clients')">Clientes</button> <button class="btn" onclick="A.exportCSV('purchases')">Pedidos de compra</button> <button class="btn" onclick="A.exportCSV('bom')">Listas de material</button> <button class="btn" onclick="A.exportCSV('maint')">Manutenções</button> <button class="btn" onclick="A.exportCSV('docs')">Documentos</button></div>
       <div class="card"><h2>Modo de armazenamento</h2>
         <p>Atual: <b>${DB.mode === "supabase" ? "Compartilhado (Supabase) — todos veem os mesmos dados" : "Local — os dados ficam só neste navegador"}</b></p>
         ${DB.mode === "local" ? `<p class="muted">Para Rafael e Victor usarem do celular deles com os mesmos dados, configure o Supabase (passo a passo no README.md) e importe este backup lá.</p><button class="btn danger" onclick="A.resetLocal()">Apagar tudo e recarregar da planilha</button>` : ""}</div>`;
@@ -783,10 +793,252 @@
   }
 
   // ======================================================
+  // DOCUMENTOS E PROJETOS
+  // ======================================================
+  const DOC_TYPES = ["Manual da máquina", "Projeto 3D", "Projeto elétrico", "Desenho técnico", "Programa / software", "Contrato / proposta", "Nota fiscal", "Certificado / garantia", "Outro"];
+  const fmtSize = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB");
+  function fileIcon(name) {
+    const ext = (name.split(".").pop() || "").toLowerCase();
+    if (["pdf"].includes(ext)) return "📕";
+    if (["jpg", "jpeg", "png", "webp", "gif", "heic"].includes(ext)) return "🖼";
+    if (["step", "stp", "stl", "igs", "iges", "sldprt", "sldasm", "dwg", "dxf", "skp", "f3d", "3mf", "obj"].includes(ext)) return "📐";
+    if (["zip", "rar", "7z"].includes(ext)) return "🗜";
+    if (["xls", "xlsx", "csv"].includes(ext)) return "📊";
+    if (["doc", "docx", "txt"].includes(ext)) return "📄";
+    return "📎";
+  }
+  function docsForClient(cid) {
+    const ms = machines().filter((m) => m.client === cid), mids = ms.map((m) => m.id), mods = ms.map((m) => m.model);
+    return DB.all("docs").filter((d) => (d.clients || []).includes(cid) || (d.machines || []).some((x) => mids.includes(x)) || (d.allModel && mods.includes(d.model)));
+  }
+  function docsForMachine(m) {
+    return DB.all("docs").filter((d) => (d.machines || []).includes(m.id) || (m.client && (d.clients || []).includes(m.client)) || (d.allModel && d.model === m.model));
+  }
+  function docTable(list, ctx) {
+    ctx = ctx || {};
+    if (!list.length) return `<p class="muted">Nenhum documento.</p>`;
+    list = list.slice().sort((a, b) => (a.type || "").localeCompare(b.type || "") || (a.title || "").localeCompare(b.title || ""));
+    return `<div class="tbl-wrap"><table><thead><tr><th>Documento</th><th>Tipo</th><th>Modelo</th><th>Versão</th><th>Arquivos</th><th>Clientes / máquinas</th><th></th></tr></thead><tbody>${list.map((d) => {
+      const cl = (d.clients || []).map((id) => clientCode(id) || "?").join(", ");
+      const mq = (d.machines || []).map((id) => (DB.get("machines", id) || {}).number || "?").join(", ");
+      const unlink = (ctx.client && (d.clients || []).includes(ctx.client)) || (ctx.machine && (d.machines || []).includes(ctx.machine));
+      return `<tr onclick="A.editDoc('${d.id}')"><td><b>${esc(d.title)}</b>${d.notes ? `<br><small class="muted">${esc(d.notes.slice(0, 90))}</small>` : ""}</td><td>${badge(d.type || "", "info")}</td><td>${d.model ? modelBadge(d.model) : ""}${d.allModel ? " " + badge("padrão do modelo", "mute") : ""}</td><td>${esc(d.version || "")}</td>
+        <td onclick="event.stopPropagation()">${(d.files || []).map((f) => `<a href="javascript:A.openFile('${esc(f.path)}','${esc(f.name).replace(/'/g, "")}')" class="file">${fileIcon(f.name)} ${esc(f.name)}</a>`).join("<br>") || "—"}</td>
+        <td class="small">${cl ? "Clientes: " + esc(cl) : ""}${cl && mq ? "<br>" : ""}${mq ? "Máquinas: " + esc(mq) : ""}</td>
+        <td class="nowrap" onclick="event.stopPropagation()">${unlink && can("docs") ? `<button class="btn sm ghost" onclick="A.unlinkDoc('${d.id}','${ctx.client ? "client" : "machine"}','${ctx.client || ctx.machine}')">desvincular</button>` : ""}</td></tr>`;
+    }).join("")}</tbody></table></div>`;
+  }
+  let dq = { q: "", type: "", model: "", client: "" };
+  function vDocumentos(el) {
+    const draw = () => {
+      let list = DB.all("docs");
+      if (dq.type) list = list.filter((d) => d.type === dq.type);
+      if (dq.model) list = list.filter((d) => d.model === dq.model);
+      if (dq.client) { const ids = new Set(docsForClient(dq.client).map((d) => d.id)); list = list.filter((d) => ids.has(d.id)); }
+      if (dq.q) { const q = dq.q.toLowerCase(); list = list.filter((d) => [d.title, d.notes, d.version, d.type, ...(d.files || []).map((f) => f.name), ...(d.clients || []).map((c) => clientName(c) + " " + clientCode(c))].join(" ").toLowerCase().includes(q)); }
+      $("#dlist").innerHTML = docTable(list) + `<p class="muted small">${list.length} documento(s)</p>`;
+    };
+    el.innerHTML = `<div class="page-head"><div><h1>Documentos e projetos</h1><div class="muted small">Manuais, projetos 3D, projetos elétricos e desenhos — vinculados aos clientes e às máquinas.</div></div>${can("docs") ? `<button class="btn primary" onclick="A.editDoc('')">+ Novo documento</button>` : ""}</div>
+      <div class="card filters"><input placeholder="Buscar título, arquivo, cliente…" value="${esc(dq.q)}" oninput="A.dq('q',this.value)">
+        <select onchange="A.dq('type',this.value)">${opt("", "Todos os tipos", dq.type)}${DOC_TYPES.map((t) => opt(t, t, dq.type)).join("")}</select>
+        <select onchange="A.dq('model',this.value)">${opt("", "Todos os modelos", dq.model)}${DB.all("models").map((m) => opt(m.id, m.name, dq.model)).join("")}</select>
+        <select onchange="A.dq('client',this.value)">${opt("", "Todos os clientes", dq.client)}${DB.all("clients").sort((a, b) => (a.code || "").localeCompare(b.code || "")).map((c) => opt(c.id, c.code + " · " + c.name, dq.client)).join("")}</select></div>
+      <div class="card" id="dlist"></div>`;
+    A._drawD = draw; draw();
+  }
+  function docForm(d) {
+    const ed = can("docs") ? "" : "disabled";
+    const cls = DB.all("clients").sort((a, b) => (a.code || "").localeCompare(b.code || ""));
+    const ms = machines();
+    return `<form onsubmit="A.saveDoc(event,'${d.id || ""}')"><h2>${d.id ? "Documento" : "Novo documento"}</h2>
+      <div class="fgrid"><label>Título<input name="title" value="${esc(d.title || "")}" required ${ed} placeholder="ex.: Projeto elétrico Slim rev. 3"></label>
+      <label>Tipo<select name="type" ${ed}>${DOC_TYPES.map((t) => opt(t, t, d.type || "Manual da máquina")).join("")}</select></label>
+      <label>Modelo<select name="model" ${ed}>${opt("", "— nenhum —", d.model)}${DB.all("models").map((m) => opt(m.id, m.name, d.model)).join("")}</select></label>
+      <label>Versão / revisão<input name="version" value="${esc(d.version || "")}" ${ed}></label></div>
+      <label class="row-check"><input type="checkbox" name="allModel" ${d.allModel ? "checked" : ""} ${ed}> Documento padrão do modelo (aparece em todas as máquinas desse modelo)</label>
+      <label>Observações<textarea name="notes" rows="2" ${ed}>${esc(d.notes || "")}</textarea></label>
+      <fieldset><legend>Arquivos</legend>
+        <div id="docfiles">${(d.files || []).map((f, i) => `<div class="frow"><a href="javascript:A.openFile('${esc(f.path)}','${esc(f.name).replace(/'/g, "")}')">${fileIcon(f.name)} ${esc(f.name)}</a> <span class="muted small">${fmtSize(f.size || 0)} · ${esc(f.by || "")} ${fmtD(f.at)}</span>${ed ? "" : ` <button type="button" class="btn sm ghost" onclick="A.delDocFile('${d.id}',${i})">excluir</button>`}</div>`).join("") || `<p class="muted small">Nenhum arquivo ainda.</p>`}</div>
+        ${ed ? "" : `<label class="btn">📎 Escolher arquivos (PDF, STEP, DWG, imagens, ZIP…)<input type="file" name="files" multiple hidden onchange="$('#fsel').textContent=Array.from(this.files).map(f=>f.name).join(', ')"></label> <span id="fsel" class="small muted"></span>`}
+      </fieldset>
+      <div class="fgrid">
+        <fieldset><legend>Guardar nos clientes</legend><input placeholder="filtrar…" oninput="A.filterList(this,'cl')"><div class="checklist" id="cl">${cls.map((c) => `<label class="row-check"><input type="checkbox" name="cl" value="${c.id}" ${(d.clients || []).includes(c.id) ? "checked" : ""} ${ed}> <b>${esc(c.code)}</b> ${esc(c.name)}</label>`).join("") || `<span class="muted small">Nenhum cliente cadastrado.</span>`}</div></fieldset>
+        <fieldset><legend>Máquinas específicas</legend><input placeholder="filtrar…" oninput="A.filterList(this,'mq')"><div class="checklist" id="mq">${ms.map((m) => `<label class="row-check"><input type="checkbox" name="mq" value="${m.id}" ${(d.machines || []).includes(m.id) ? "checked" : ""} ${ed}> <b>${esc(m.number)}</b> ${esc(modelName(m.model))} · ${esc(clientCode(m.client))}</label>`).join("") || `<span class="muted small">Nenhuma máquina.</span>`}</div></fieldset>
+      </div>
+      <div class="row-actions">${d.id && can("docs") ? `<button type="button" class="btn danger" onclick="A.delDoc('${d.id}')">Excluir documento</button>` : ""}<span class="grow"></span><button type="button" class="btn" onclick="A.close()">Fechar</button>${ed ? "" : `<button class="btn primary">Salvar</button>`}</div></form>`;
+  }
+
+  // ======================================================
+  // CLIENTE (página com máquinas, documentos e manutenções)
+  // ======================================================
+  function vCliente(el, id) {
+    const c = DB.get("clients", id); if (!c) return vClientes(el);
+    const ms = machines().filter((m) => m.client === id);
+    const mts = DB.all("maint").filter((x) => ms.some((m) => m.id === x.machine));
+    const docs = docsForClient(id);
+    el.innerHTML = `<div class="page-head"><div><a href="#/clientes" class="muted">← Clientes</a><h1><span class="badge info big">${esc(c.code)}</span> ${esc(c.name)}</h1>
+        <div class="muted">${esc([c.doc, c.city && c.city + (c.uf ? "/" + c.uf : ""), c.contact, c.phone, c.email].filter(Boolean).join(" · "))}</div></div>
+        <button class="btn" onclick="A.editClient('${id}')">${can("clientes") ? "Editar dados" : "Ver dados"}</button></div>
+      <div class="card"><h2>Máquinas (${ms.length})</h2>${machineTable(ms, ["number", "model", "serial", "dueDate", "installDate", "step"])}</div>
+      <div class="card"><div class="page-head"><h2>Documentos e projetos guardados (${docs.length})</h2>
+        <div>${can("docs") ? `<button class="btn" onclick="A.linkDoc('client','${id}')">Vincular documento existente</button> <button class="btn primary" onclick="A.editDoc('',{clients:['${id}']})">+ Enviar documento</button>` : ""}</div></div>
+        ${docTable(docs, { client: id })}</div>
+      <div class="card"><div class="page-head"><h2>Manutenções (${mts.length})</h2>${can("manut") && ms.length ? `<button class="btn primary" onclick="A.editMaint('','${ms[0].id}')">+ Nova manutenção</button>` : ""}</div>${maintTable(mts, true)}</div>`;
+  }
+
+  // ======================================================
+  // MANUTENÇÕES
+  // ======================================================
+  const MT_TYPES = ["Preventiva", "Corretiva", "Garantia", "Visita técnica", "Instalação / ajuste", "Treinamento"];
+  const MT_STATUS = ["Aberta", "Agendada", "Em andamento", "Aguardando peça", "Concluída", "Cancelada"];
+  const mtCls = (s) => ({ Aberta: "bad", Agendada: "info", "Em andamento": "warn", "Aguardando peça": "warn", "Concluída": "ok", Cancelada: "mute" }[s] || "");
+  function maintTable(list, showMachine) {
+    if (!list.length) return `<p class="muted">Nenhuma manutenção registrada.</p>`;
+    list = list.slice().sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+    return `<div class="tbl-wrap"><table><thead><tr><th>Nº</th><th>Data</th>${showMachine ? "<th>Máquina</th><th>Cliente</th>" : ""}<th>Tipo</th><th>Status</th><th>Problema / serviço</th><th>Técnico</th><th class="r">Custo</th><th>Anexos</th></tr></thead><tbody>${list.map((x) => {
+      const m = DB.get("machines", x.machine) || {};
+      return `<tr onclick="A.editMaint('${x.id}')"><td>${esc(x.number || "")}</td><td>${fmtD(x.date)}</td>${showMachine ? `<td><b>${esc(m.number || "?")}</b> ${m.model ? modelBadge(m.model) : ""}</td><td>${esc(clientCode(m.client))} ${esc(clientName(m.client))}</td>` : ""}<td>${esc(x.type || "")}${x.warranty ? " " + badge("garantia", "mute") : ""}</td><td>${badge(x.status || "", mtCls(x.status))}</td>
+        <td><b>${esc((x.problem || "").slice(0, 80))}</b>${x.service ? `<br><small class="muted">${esc(x.service.slice(0, 100))}</small>` : ""}</td><td>${esc(x.tech || "")}</td><td class="r">${x.cost ? "R$ " + num(x.cost).toLocaleString("pt-BR", { minimumFractionDigits: 2 }) : ""}</td><td>${(x.files || []).length ? "📎 " + x.files.length : ""}</td></tr>`;
+    }).join("")}</tbody></table></div>`;
+  }
+  let mq2 = { q: "", status: "abertas", type: "" };
+  function vManutencoes(el) {
+    let list = DB.all("maint");
+    if (mq2.status === "abertas") list = list.filter((x) => x.status !== "Concluída" && x.status !== "Cancelada");
+    else if (mq2.status) list = list.filter((x) => x.status === mq2.status);
+    if (mq2.type) list = list.filter((x) => x.type === mq2.type);
+    if (mq2.q) { const q = mq2.q.toLowerCase(); list = list.filter((x) => { const m = DB.get("machines", x.machine) || {}; return [x.number, x.problem, x.service, x.parts, x.tech, m.number, m.serial, clientName(m.client), clientCode(m.client)].join(" ").toLowerCase().includes(q); }); }
+    const all = DB.all("maint"), t = today();
+    const next = all.filter((x) => x.nextDate && x.nextDate >= t).sort((a, b) => a.nextDate.localeCompare(b.nextDate)).slice(0, 8);
+    el.innerHTML = `<div class="page-head"><div><h1>Manutenções</h1><div class="muted small">Cada manutenção fica ligada à máquina (e por ela ao cliente).</div></div>${can("manut") ? `<button class="btn primary" onclick="A.editMaint('')">+ Nova manutenção</button>` : ""}</div>
+      <div class="kpis"><div class="kpi bad"><b>${all.filter((x) => x.status === "Aberta" || x.status === "Aguardando peça").length}</b><span>abertas / aguardando peça</span></div>
+        <div class="kpi"><b>${all.filter((x) => x.status === "Agendada" || x.status === "Em andamento").length}</b><span>agendadas / em andamento</span></div>
+        <div class="kpi"><b>${all.filter((x) => x.status === "Concluída" && (x.date || "").slice(0, 4) === t.slice(0, 4)).length}</b><span>concluídas este ano</span></div>
+        <div class="kpi"><b>${next.length}</b><span>preventivas programadas</span></div></div>
+      <div class="card filters"><input placeholder="Buscar máquina, cliente, problema, peça…" value="${esc(mq2.q)}" oninput="A.mq2('q',this.value,true)">
+        <select onchange="A.mq2('status',this.value)">${opt("abertas", "Em aberto", mq2.status)}${opt("", "Todas", mq2.status)}${MT_STATUS.map((s) => opt(s, s, mq2.status)).join("")}</select>
+        <select onchange="A.mq2('type',this.value)">${opt("", "Todos os tipos", mq2.type)}${MT_TYPES.map((s) => opt(s, s, mq2.type)).join("")}</select></div>
+      <div class="card">${maintTable(list, true)}</div>
+      ${next.length ? `<div class="card"><h2>Próximas preventivas</h2><ul class="list">${next.map((x) => { const m = DB.get("machines", x.machine) || {}; return `<li><a href="#/maquina/${m.id}"><b>${fmtD(x.nextDate)}</b> — ${esc(m.number || "")} · ${esc(clientName(m.client))}</a></li>`; }).join("")}</ul></div>` : ""}`;
+  }
+  function maintForm(x) {
+    const ed = can("manut") ? "" : "disabled";
+    const ms = machines().filter((m) => !m.cancelled);
+    return `<form onsubmit="A.saveMaint(event,'${x.id || ""}')"><h2>${x.id ? "Manutenção " + esc(x.number || "") : "Nova manutenção"}</h2>
+      <div class="fgrid">
+        <label>Máquina<select name="machine" required ${ed}>${ms.map((m) => opt(m.id, `${m.number} · ${modelName(m.model)} · ${clientCode(m.client)} ${clientName(m.client)}`, x.machine)).join("")}</select></label>
+        <label>Data<input type="date" name="date" value="${esc(x.date || today())}" ${ed}></label>
+        <label>Tipo<select name="type" ${ed}>${MT_TYPES.map((t) => opt(t, t, x.type || "Corretiva")).join("")}</select></label>
+        <label>Status<select name="status" ${ed}>${MT_STATUS.map((t) => opt(t, t, x.status || "Aberta")).join("")}</select></label>
+        <label>Técnico / responsável<input name="tech" value="${esc(x.tech || "")}" ${ed}></label>
+        <label>Quem pediu (cliente)<input name="requester" value="${esc(x.requester || "")}" ${ed}></label>
+        <label>Horas trabalhadas<input type="number" step="0.5" name="hours" value="${esc(x.hours || "")}" ${ed}></label>
+        <label>Custo (R$)<input type="number" step="0.01" name="cost" value="${esc(x.cost || "")}" ${ed}></label>
+        <label>Horímetro da máquina<input name="meter" value="${esc(x.meter || "")}" ${ed}></label>
+        <label>Próxima manutenção preventiva<input type="date" name="nextDate" value="${esc(x.nextDate || "")}" ${ed}></label>
+      </div>
+      <label class="row-check"><input type="checkbox" name="warranty" ${x.warranty ? "checked" : ""} ${ed}> Coberta pela garantia</label>
+      <label>Problema relatado / motivo<textarea name="problem" rows="2" ${ed}>${esc(x.problem || "")}</textarea></label>
+      <label>Diagnóstico e serviço realizado<textarea name="service" rows="3" ${ed}>${esc(x.service || "")}</textarea></label>
+      <label>Peças trocadas / usadas (uma por linha)<textarea name="parts" rows="2" ${ed}>${esc(x.parts || "")}</textarea></label>
+      <label>Observações adicionais<textarea name="notes" rows="2" ${ed}>${esc(x.notes || "")}</textarea></label>
+      <fieldset><legend>Anexos (fotos, relatório, ordem de serviço assinada…)</legend>
+        <div>${(x.files || []).map((f, i) => `<div class="frow"><a href="javascript:A.openFile('${esc(f.path)}','${esc(f.name).replace(/'/g, "")}')">${fileIcon(f.name)} ${esc(f.name)}</a> <span class="muted small">${fmtSize(f.size || 0)} · ${esc(f.by || "")} ${fmtD(f.at)}</span>${ed ? "" : ` <button type="button" class="btn sm ghost" onclick="A.delMaintFile('${x.id}',${i})">excluir</button>`}</div>`).join("") || `<p class="muted small">Nenhum anexo.</p>`}</div>
+        ${ed ? "" : `<label class="btn">📎 Adicionar anexos<input type="file" name="files" multiple hidden onchange="$('#msel').textContent=Array.from(this.files).map(f=>f.name).join(', ')"></label> <span id="msel" class="small muted"></span>`}
+      </fieldset>
+      ${x.id ? `<p class="muted small">Registrada por ${esc(x.createdBy || "")} em ${fmtDT(x.createdAt)}${x._by ? " · última alteração: " + esc(x._by) + " " + fmtDT(x._upd) : ""}</p>` : ""}
+      <div class="row-actions">${x.id && isAdmin() ? `<button type="button" class="btn danger" onclick="A.delMaint('${x.id}')">Excluir</button>` : ""}${x.machine ? `<a class="btn" href="#/maquina/${x.machine}" onclick="A.close()">Ver máquina</a>` : ""}<span class="grow"></span><button type="button" class="btn" onclick="A.close()">Fechar</button>${ed ? "" : `<button class="btn primary">Salvar</button>`}</div></form>`;
+  }
+  async function uploadFiles(prefix, fileList) {
+    const out = [];
+    for (const f of Array.from(fileList || [])) {
+      const blob = f.type.startsWith("image/") && f.size > 600000 ? await compressImage(f) : f;
+      const safe = f.name.replace(/[^\w.\-]+/g, "_");
+      const path = `${prefix}/${DB.uid()}_${safe}`;
+      await DB.putPhotoBlob(path, blob);
+      out.push({ path, name: f.name, size: blob.size, type: f.type, at: new Date().toISOString(), by: DB.user.name });
+    }
+    return out;
+  }
+
+  // ======================================================
   // AÇÕES
   // ======================================================
   const A = (window.A = {
     close: closeModal,
+    dq(k, v) { dq[k] = v; if (k === "q") A._drawD(); else route(); },
+    mq2(k, v, soft) { mq2[k] = v; if (soft) { clearTimeout(A._mt); A._mt = setTimeout(() => { route(); const i = $(".filters input"); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 350); } else route(); },
+    filterList(inp, id) { const q = inp.value.toLowerCase(); $$("#" + id + " label").forEach((l) => (l.style.display = l.textContent.toLowerCase().includes(q) ? "" : "none")); },
+    async openFile(path, name) {
+      const url = await DB.photoURL(path);
+      if (!url) return alert("Arquivo não encontrado neste aparelho/servidor.");
+      const a = document.createElement("a"); a.href = url; a.target = "_blank"; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    },
+    editDoc(id, preset) { modal(docForm(id ? DB.get("docs", id) : { ...(preset || {}) })); },
+    async saveDoc(e, id) {
+      e.preventDefault(); const f = e.target;
+      const d = id ? { ...DB.get("docs", id) } : { id: DB.uid(), files: [], createdAt: new Date().toISOString(), createdBy: DB.user.name };
+      ["title", "type", "model", "version", "notes"].forEach((k) => (d[k] = f[k].value.trim()));
+      d.allModel = f.allModel.checked && !!d.model;
+      d.clients = $$('#modal [name="cl"]:checked').map((x) => x.value);
+      d.machines = $$('#modal [name="mq"]:checked').map((x) => x.value);
+      if (f.files && f.files.files.length) { toast("Enviando arquivos…"); d.files = (d.files || []).concat(await uploadFiles("doc/" + d.id, f.files.files)); }
+      await DB.put("docs", d);
+      for (const mid of d.machines) await DB.log(`Documento vinculado: ${d.title}`, mid);
+      closeModal(); toast("Documento salvo"); route();
+    },
+    async delDocFile(id, i) {
+      if (!confirm("Excluir este arquivo?")) return;
+      const d = DB.get("docs", id); const [f] = d.files.splice(i, 1); await DB.delPhotoBlob(f.path); await DB.put("docs", d); A.editDoc(id);
+    },
+    async delDoc(id) {
+      if (!confirm("Excluir o documento e todos os arquivos dele?")) return;
+      const d = DB.get("docs", id); for (const f of d.files || []) await DB.delPhotoBlob(f.path);
+      await DB.del("docs", id); closeModal(); route();
+    },
+    linkDoc(kind, target) {
+      const cur = new Set((kind === "client" ? docsForClient(target) : docsForMachine(DB.get("machines", target))).map((d) => d.id));
+      const list = DB.all("docs").filter((d) => !cur.has(d.id)).sort((a, b) => (a.type || "").localeCompare(b.type || "") || a.title.localeCompare(b.title));
+      modal(`<form onsubmit="A.saveLink(event,'${kind}','${target}')"><h2>Vincular documentos ${kind === "client" ? "ao cliente " + esc(clientCode(target)) : "à máquina " + esc((DB.get("machines", target) || {}).number)}</h2>
+        <input placeholder="filtrar…" oninput="A.filterList(this,'lk')"><div class="checklist tall" id="lk">${list.map((d) => `<label class="row-check"><input type="checkbox" name="lk" value="${d.id}"> ${badge(d.type, "info")} <b>${esc(d.title)}</b> ${d.model ? esc(modelName(d.model)) : ""} ${esc(d.version || "")}</label>`).join("") || `<p class="muted">Todos os documentos já estão vinculados. Use “Enviar documento”.</p>`}</div>
+        <div class="row-actions"><span class="grow"></span><button type="button" class="btn" onclick="A.close()">Cancelar</button><button class="btn primary">Vincular</button></div></form>`);
+    },
+    async saveLink(e, kind, target) {
+      e.preventDefault();
+      const key = kind === "client" ? "clients" : "machines";
+      const sel = $$('#modal [name="lk"]:checked').map((x) => x.value);
+      for (const id of sel) { const d = DB.get("docs", id); d[key] = [...new Set((d[key] || []).concat(target))]; await DB.put("docs", d); if (kind === "machine") await DB.log("Documento vinculado: " + d.title, target); }
+      closeModal(); toast(sel.length + " documento(s) vinculado(s)"); route();
+    },
+    async unlinkDoc(id, kind, target) {
+      const d = DB.get("docs", id), key = kind === "client" ? "clients" : "machines";
+      if (!confirm(`Tirar "${d.title}" deste ${kind === "client" ? "cliente" : "máquina"}? (o documento continua na biblioteca)`)) return;
+      d[key] = (d[key] || []).filter((x) => x !== target); await DB.put("docs", d); route();
+    },
+    editMaint(id, machine) {
+      if (!id && !machines().filter((m) => !m.cancelled).length) return alert("Cadastre uma máquina primeiro.");
+      modal(maintForm(id ? DB.get("maint", id) : { machine, status: "Aberta", type: "Corretiva", tech: DB.user.name }));
+    },
+    async saveMaint(e, id) {
+      e.preventDefault(); const f = e.target;
+      const x = id ? { ...DB.get("maint", id) } : { id: DB.uid(), files: [], createdAt: new Date().toISOString(), createdBy: DB.user.name, number: "OS-" + String(await nextCounter("maint")).padStart(4, "0") };
+      const before = x.status;
+      ["machine", "date", "type", "status", "tech", "requester", "hours", "cost", "meter", "nextDate", "problem", "service", "parts", "notes"].forEach((k) => (x[k] = f[k].value.trim()));
+      x.warranty = f.warranty.checked;
+      if (f.files && f.files.files.length) { toast("Enviando anexos…"); x.files = (x.files || []).concat(await uploadFiles("man/" + x.id, f.files.files)); }
+      await DB.put("maint", x);
+      await DB.log(id ? `Manutenção ${x.number} atualizada${before !== x.status ? " — " + x.status : ""}` : `Manutenção ${x.number} aberta (${x.type}): ${x.problem.slice(0, 60)}`, x.machine);
+      closeModal(); toast("Manutenção salva"); route();
+    },
+    async delMaintFile(id, i) {
+      if (!confirm("Excluir este anexo?")) return;
+      const x = DB.get("maint", id); const [f] = x.files.splice(i, 1); await DB.delPhotoBlob(f.path); await DB.put("maint", x); A.editMaint(id);
+    },
+    async delMaint(id) {
+      if (!confirm("Excluir esta manutenção?")) return;
+      const x = DB.get("maint", id); for (const f of x.files || []) await DB.delPhotoBlob(f.path);
+      await DB.del("maint", id); closeModal(); route();
+    },
     procF(k, v) { if (k === "view") procView = v; else procModel = v; route(); },
     setor(v) { setorF = v; route(); },
     async advance(id) {
@@ -1037,7 +1289,7 @@
     async delClient(id) {
       if (machines().some((m) => m.client === id)) return alert("Este cliente tem máquinas. Remova o vínculo primeiro.");
       if (!confirm("Excluir cliente?")) return;
-      await DB.del("clients", id); closeModal(); route();
+      await DB.del("clients", id); closeModal(); location.hash = "#/clientes";
     },
 
     // agenda
@@ -1247,12 +1499,14 @@
       else if (coll === "items") rows = [["ID", "Descrição", "Setor", "UN", "Aqui", "Com Rafael", "Total", "A chegar", "Mínimo", "Fornecedor", "Código"]].concat(DB.all("items").map((i) => [i.id, i.desc, i.setor, i.unit, i.stock, i.rafael, num(i.stock) + num(i.rafael), i.arriving, i.min, i.supplier, i.code]));
       else if (coll === "bom") rows = [["Modelo", "ID", "Item", "Qtd por máquina"]].concat(DB.all("bom").map((b) => [modelName(b.model), b.item, itemDesc(b.item), b.qty]));
       else if (coll === "purchases") rows = [["Nº", "Item", "Qtd", "Fornecedor", "Status", "Pedido em", "Previsão", "Recebido", "Valor unit."]].concat(DB.all("purchases").map((p) => [p.number, itemDesc(p.item), p.qty, p.supplier, p.status, fmtD(p.orderDate), fmtD(p.eta), fmtD(p.receivedDate), p.price]));
+      else if (coll === "maint") rows = [["OS", "Data", "Máquina", "Nº cliente", "Cliente", "Tipo", "Status", "Garantia", "Problema", "Serviço", "Peças", "Técnico", "Horas", "Custo", "Próxima preventiva"]].concat(DB.all("maint").map((x) => { const m = DB.get("machines", x.machine) || {}; return [x.number, fmtD(x.date), m.number, clientCode(m.client), clientName(m.client), x.type, x.status, x.warranty ? "sim" : "", x.problem, x.service, x.parts, x.tech, x.hours, x.cost, fmtD(x.nextDate)]; }));
+      else if (coll === "docs") rows = [["Título", "Tipo", "Modelo", "Versão", "Arquivos", "Clientes", "Máquinas"]].concat(DB.all("docs").map((d) => [d.title, d.type, d.model ? modelName(d.model) : "", d.version, (d.files || []).map((f) => f.name).join(" | "), (d.clients || []).map((c) => clientCode(c) + " " + clientName(c)).join(" | "), (d.machines || []).map((id) => (DB.get("machines", id) || {}).number).join(" | ")]));
       else { const all = DB.all(coll); const keys = [...new Set(all.flatMap((o) => Object.keys(o)))].filter((k) => !k.startsWith("_")); rows = [keys].concat(all.map((o) => keys.map((k) => o[k]))); }
       downloadFile(`${coll}_${today()}.csv`, csv(rows), "text/csv");
     },
     resetLocal() { if (confirm("Apagar TODOS os dados deste navegador e recarregar da planilha original?")) DB.resetLocal(); },
   });
-  window.$$ = $$;
+  window.$$ = $$; window.$ = $;
 
   $("#modal").addEventListener("click", (e) => { if (e.target.id === "modal") closeModal(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });

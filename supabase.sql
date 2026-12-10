@@ -24,3 +24,14 @@ create policy "fotos leitura" on storage.objects for select to authenticated usi
 create policy "fotos envio" on storage.objects for insert to authenticated with check (bucket_id = 'fotos');
 create policy "fotos troca" on storage.objects for update to authenticated using (bucket_id = 'fotos');
 create policy "fotos apagar" on storage.objects for delete to authenticated using (bucket_id = 'fotos');
+
+-- ===== ARQUIVOS (manuais, projetos 3D, projetos elétricos, anexos de manutenção) =====
+insert into storage.buckets (id, name, public) values ('arquivos', 'arquivos', false) on conflict (id) do nothing;
+drop policy if exists "arquivos leitura" on storage.objects;
+drop policy if exists "arquivos envio" on storage.objects;
+drop policy if exists "arquivos troca" on storage.objects;
+drop policy if exists "arquivos apagar" on storage.objects;
+create policy "arquivos leitura" on storage.objects for select to authenticated using (bucket_id = 'arquivos');
+create policy "arquivos envio" on storage.objects for insert to authenticated with check (bucket_id = 'arquivos');
+create policy "arquivos troca" on storage.objects for update to authenticated using (bucket_id = 'arquivos');
+create policy "arquivos apagar" on storage.objects for delete to authenticated using (bucket_id = 'arquivos');

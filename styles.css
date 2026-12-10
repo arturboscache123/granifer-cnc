@@ -160,3 +160,10 @@ table.lbl th,table.lbl td{border:1px solid #000;padding:6px;color:#000;backgroun
   .kcol{flex-basis:78vw}
 }
 @media print{.photos .add,.proc .btn{display:none}}
+/* ===== documentos / manutenções ===== */
+.checklist{max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px 8px;margin-top:6px;display:flex;flex-direction:column;gap:4px}
+.checklist.tall{max-height:50vh}
+.frow{padding:5px 0;border-bottom:1px dashed var(--line)}
+a.file{white-space:nowrap}
+.badge.big{font-size:16px;padding:3px 12px}
+fieldset .btn{margin:6px 0}

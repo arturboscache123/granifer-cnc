@@ -59,6 +59,21 @@ ficam na aba **Fotos** da máquina e marcam sozinhas o item "Fotos…" do checkl
 No modo local ficam no navegador; no Supabase ficam no Storage (o `supabase.sql` já cria o espaço "fotos").
 Use **Backup → Baixar backup com fotos** para levar as fotos do modo local para o Supabase.
 
+## Documentos e projetos
+Menu **Documentos e projetos**: envie manuais, projetos 3D (STEP, DWG, STL…), projetos elétricos, desenhos, programas, contratos.
+Cada documento pode ser guardado em **um ou mais clientes** e/ou em **máquinas específicas**.
+Marcando "padrão do modelo", ele aparece em todas as máquinas daquele modelo (ex.: manual da Slim).
+Na página de cada **cliente** (Clientes → clique no cliente) aparecem as máquinas, todos os documentos guardados e as manutenções.
+Na máquina, a aba **Documentos** mostra tudo que vale para ela.
+
+## Manutenções
+Menu **Manutenções** e aba **Manutenções** de cada máquina. Cada manutenção (OS-0001, OS-0002…) fica ligada à máquina e,
+por ela, ao cliente. Campos: data, tipo (preventiva, corretiva, garantia…), status, técnico, problema, serviço realizado,
+peças trocadas, horas, custo, horímetro, próxima preventiva e **anexos** (fotos, relatório, OS assinada).
+As manutenções e as próximas preventivas também aparecem na **Agenda**.
+
+> Supabase grátis: até 50 MB por arquivo e 1 GB no total. Projetos 3D muito grandes: compacte em ZIP.
+
 ## Como funciona o cálculo de compras
 `COMPRAR = necessário − estoque aqui − com o Rafael − a chegar − pedidos já abertos`
 - **Necessário** = lista de material do modelo × máquinas em aberto (ou a simulação “3 Slim + 3 Master”).
