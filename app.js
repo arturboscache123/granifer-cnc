@@ -130,15 +130,18 @@
   const NAV = [
     { h: "painel", label: "Painel", icon: "◧", show: () => true },
     { h: "processo", label: "Processo / Status", icon: "➜", show: () => true },
+    { h: "fila", label: "Fila de produção", icon: "⏱", show: () => true },
     { h: "maquinas", label: "Máquinas", icon: "⚙", show: () => true },
     { h: "agenda", label: "Agenda", icon: "▦", show: () => true },
     { h: "compras", label: "Compras", icon: "🛒", show: () => can("compras") },
     { h: "estoque", label: "Estoque", icon: "▤", show: () => true },
+    { h: "fornecedores", label: "Fornecedores", icon: "🏪", show: () => true },
     { h: "clientes", label: "Clientes", icon: "☺", show: () => true },
     { h: "documentos", label: "Documentos e projetos", icon: "🗂", show: () => true },
     { h: "manutencoes", label: "Manutenções", icon: "🔧", show: () => true },
     { h: "modelos", label: "Modelos e listas", icon: "◫", show: () => true },
     { h: "usuarios", label: "Usuários", icon: "⚿", show: isAdmin, count: () => DB.all("users").filter((u) => u.role === "pendente").length },
+    { h: "config", label: "Configuração", icon: "⚒", show: () => isAdmin() || can("maq.datas") },
     { h: "backup", label: "Backup", icon: "⇩", show: isAdmin },
   ];
   function route() {
@@ -147,7 +150,7 @@
     const p = page || "painel";
     renderShell(p);
     const main = $("#main");
-    const views = { processo: vProcesso, painel: vPainel, maquinas: vMaquinas, maquina: vMaquina, agenda: vAgenda, compras: vCompras, estoque: vEstoque, clientes: vClientes, cliente: vCliente, documentos: vDocumentos, manutencoes: vManutencoes, modelos: vModelos, modelo: vModelo, usuarios: vUsuarios, backup: vBackup, etiqueta: vEtiqueta };
+    const views = { processo: vProcesso, painel: vPainel, maquinas: vMaquinas, maquina: vMaquina, agenda: vAgenda, compras: vCompras, estoque: vEstoque, fornecedores: vFornecedores, clientes: vClientes, cliente: vCliente, documentos: vDocumentos, manutencoes: vManutencoes, modelos: vModelos, modelo: vModelo, usuarios: vUsuarios, backup: vBackup, etiqueta: vEtiqueta, fila: vFila, config: vConfig };
     const nav = NAV.find((n) => n.h === p);
     if (nav && !nav.show()) { main.innerHTML = `<div class="card">Sem permissão para esta área.</div>`; return; }
     const y = window.scrollY, key = p + "/" + (id || "");
@@ -411,13 +414,25 @@
         <button class="btn" onclick="window.print()">Imprimir</button>
       </div>
       ${setorChips()}
-      <p class="muted small">Lista do modelo ${esc(modelName(m.model))}. "Baixar material" desconta do estoque (primeiro daqui, depois do que está com o Rafael) e tira a máquina do cálculo de compras.</p>
-      <div class="tbl-wrap"><table><thead><tr><th>ID</th><th>Item</th><th>Setor</th><th class="r">Qtd/máq.</th><th>UN</th><th class="r">Tenho (aqui + Rafael)</th><th>Situação</th></tr></thead>
+      <p class="muted small">Lista do modelo ${esc(modelName(m.model))}. "Baixar material" desconta do estoque (primeiro do Granifer Cnc, depois do Rafael) e tira a máquina do cálculo de compras.</p>
+      <div class="tbl-wrap"><table><thead><tr><th>ID</th><th>Item</th><th>Setor</th><th class="r">Qtd/máq.</th><th>UN</th><th class="r">Tenho (Granifer + Rafael)</th><th>Situação</th></tr></thead>
       <tbody>${rows.map((r) => `<tr><td>${esc(r.b.item)}</td><td>${esc(r.it.desc)}</td><td>${esc(r.it.setor || "")}</td><td class="r">${r.b.qty}</td><td>${esc(r.it.unit)}</td><td class="r">${r.have}</td><td>${m.materialOut ? badge("baixado", "mute") : r.ok ? badge("TEM", "ok") : badge("FALTA " + (num(r.b.qty) - r.have), "bad")}</td></tr>`).join("")}</tbody></table></div>`;
   }
 
+  function kitList(m) {
+    return DB.all("bom").filter((b) => b.model === m.model && num(b.qty)).map((b) => ({ b, it: DB.get("items", b.item) })).filter((x) => x.it && KITSET.includes(x.it.setor)).sort((a, b) => a.it.setor.localeCompare(b.it.setor) || a.it.desc.localeCompare(b.it.desc));
+  }
+  function kitCard(m) {
+    const ks = kitList(m), kit = m.kit || {}, edit = can("ck.expedicao") || can("ck.estrutura");
+    const ok = ks.filter((x) => (kit[x.it.id] || {}).ok).length;
+    const grp = (set, title) => { const l = ks.filter((x) => x.it.setor === set); return l.length ? `<h3>${title}</h3><ul>${l.map(({ b, it }) => { const k = kit[it.id] || {}; return `<li class="${k.ok ? "ok" : ""}"><label><input type="checkbox" ${k.ok ? "checked" : ""} ${edit ? "" : "disabled"} onchange="A.kitCheck('${m.id}','${esc(it.id)}',this.checked)"> <b>${b.qty} ${esc(it.unit || "UN")}</b> — ${esc(it.desc)}</label><small class="muted">${k.ok ? esc(k.by || "") + " " + fmtDT(k.at) : ""}</small></li>`; }).join("")}</ul>` : ""; };
+    return `<details class="ck" ${ok < ks.length && edit ? "open" : ""}>
+      <summary><b>Peças a mais e insumos que vão com a máquina</b> <span class="muted">(Rafael)</span> <span class="grow"></span> <span class="ckp">${ks.length ? `${ok}/${ks.length}` : ""}</span></summary>
+      ${ks.length ? grp("PEÇAS A MAIS", "🔧 Peças a mais (chaves, suportes…)") + grp("INSUMOS", "🧴 Insumos") : `<p class="muted small">Nada cadastrado ainda. Em <a href="#/modelo/${m.model}">Modelos → ${esc(modelName(m.model))}</a>, clique em “Peças a mais” ou “Insumos” e adicione os itens.</p>`}
+    </details>`;
+  }
   function machineChecklists(m) {
-    return STAGES.map((s) => {
+    return kitCard(m) + STAGES.map((s) => {
       const arr = checksFor(m, s.key), ok = arr.filter((c) => c.ok).length, edit = can("ck." + s.key);
       return `<details class="ck" ${ok < arr.length && edit ? "open" : ""}>
         <summary><b>${s.label}</b> <span class="muted">(${s.who})</span> <span class="grow"></span> <span class="ckp">${ckProgress(m, s.key)}</span></summary>
@@ -428,6 +443,77 @@
     }).join("");
   }
 
+  // ======================================================
+  // CONFIGURAÇÃO (dias por etapa) e FILA DE PRODUÇÃO
+  // ======================================================
+  const DUR_STEPS = [["estrutura", "Estrutura e mecânica (Rafael)"], ["eletrica", "Montagem elétrica"], ["testes", "Testes"], ["envio", "Preparar envio (embalar, carregar)"]];
+  const DUR_DEF = { estrutura: 10, eletrica: 7, testes: 2, envio: 2 };
+  function cfg() { const c = DB.get("meta", "config") || {}; return { workdays: c.workdays !== false, days: c.days || {} }; }
+  function durOf(model, k) { const d = (cfg().days[model] || {})[k]; return d === undefined || d === "" ? DUR_DEF[k] : num(d); }
+  function addWork(d, n) {
+    if (!cfg().workdays) return addDays(d, n);
+    let x = d; let left = n;
+    while (left > 0) { x = addDays(x, 1); const wd = new Date(x + "T12:00:00").getDay(); if (wd !== 0 && wd !== 6) left--; }
+    return x;
+  }
+  const maxD = (...a) => a.filter(Boolean).sort().pop();
+  function filaOrder() {
+    return machines().filter((m) => !m.cancelled && !m.shipDone).sort((a, b) =>
+      (a.fila ?? 1e9) - (b.fila ?? 1e9) || (a.priority === "alta" ? 0 : 1) - (b.priority === "alta" ? 0 : 1) || (a.dueDate || "9999").localeCompare(b.dueDate || "9999") || (a.orderDate || "").localeCompare(b.orderDate || ""));
+  }
+  function schedule() {
+    const t = today(); let estC = t, eleC = t;
+    return filaOrder().map((m, idx) => {
+      const r = { m, pos: idx + 1 };
+      if (m.structDone) { r.sEnd = m.structDone; r.sStart = m.prodStart || ""; r.sDone = true; }
+      else {
+        r.sStart = m.prodStart && m.prodStart <= t ? m.prodStart : maxD(estC, m.prodStart || t);
+        r.sEnd = maxD(addWork(r.sStart, durOf(m.model, "estrutura")), t); estC = r.sEnd;
+      }
+      if (m.elecDone) { r.eEnd = m.elecDone; r.eDone = true; }
+      else { r.eStart = maxD(eleC, r.sEnd); r.eEnd = addWork(r.eStart, durOf(m.model, "eletrica")); eleC = r.eEnd; }
+      r.tEnd = m.testDone || addWork(r.eEnd, durOf(m.model, "testes"));
+      r.ready = addWork(r.tEnd, durOf(m.model, "envio"));
+      r.slack = m.dueDate ? daysBetween(r.ready, m.dueDate) : null;
+      return r;
+    });
+  }
+  const slackBadge = (sl) => sl == null ? badge("sem prazo", "mute") : sl < 0 ? badge(`atrasa ${-sl} dia(s)`, "bad") : sl <= 3 ? badge(`folga ${sl} dia(s)`, "warn") : badge(`folga ${sl} dias`, "ok");
+  function vFila(el) {
+    const sc = schedule(), ed = can("maq.datas");
+    const raf = sc.filter((r) => !r.sDone), ele = sc.filter((r) => !r.eDone).sort((a, b) => a.eStart.localeCompare(b.eStart));
+    const mv = (r) => ed ? `<button class="btn sm ghost" title="Subir" onclick="event.stopPropagation();A.filaMove('${r.m.id}',-1)">▲</button><button class="btn sm ghost" title="Descer" onclick="event.stopPropagation();A.filaMove('${r.m.id}',1)">▼</button>` : "";
+    const mq = (m) => `<a href="#/maquina/${m.id}" onclick="event.stopPropagation()"><b>${esc(m.number)}</b></a> ${modelBadge(m.model)}${m.priority === "alta" ? " " + badge("urgente", "bad") : ""}<div class="small muted">${esc(clientCode(m.client))} ${esc(clientName(m.client))}</div>`;
+    el.innerHTML = `<div class="page-head"><div><h1>Fila de produção</h1><div class="muted small">Quem faz o quê e até quando. Calculado com os dias de cada etapa (<a href="#/config">Configuração</a>)${cfg().workdays ? ", contando só dias úteis" : ""}. A ordem segue: posição na fila → urgente → prazo do cliente.</div></div>
+        ${ed && sc.length ? `<button class="btn primary" onclick="A.filaApply()">Gravar prazos previstos nas máquinas</button>` : ""}</div>
+      ${!sc.length ? `<div class="card muted">Nenhuma máquina em produção. Cadastre em Máquinas ou no cadastro do cliente.</div>` : `
+      <div class="card"><h2>🔩 Fila do Rafael — estrutura e mecânica (${raf.length})</h2>
+        ${raf.length ? `<div class="tbl-wrap"><table><thead><tr><th>#</th><th>Máquina</th><th>Começa</th><th>Termina (previsto)</th><th>Prazo estrutura gravado</th><th>Checklist</th><th></th></tr></thead><tbody>${raf.map((r, i) => `<tr onclick="location.hash='#/maquina/${r.m.id}'"><td><b>${i + 1}º</b></td><td>${mq(r.m)}</td><td>${fmtD(r.sStart)}${r.m.prodStart && r.m.prodStart <= today() ? " " + badge("fazendo", "info") : ""}</td><td><b>${fmtD(r.sEnd)}</b></td><td>${r.m.structDue ? fmtD(r.m.structDue) + (r.m.structDue < r.sEnd ? " " + badge("não dá tempo", "bad") : "") : `<span class="muted">—</span>`}</td><td>${ckProgress(r.m, "estrutura")}</td><td class="nowrap">${mv(r)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">Nada na fila do Rafael.</p>`}</div>
+      <div class="card"><h2>⚡ Fila da elétrica (${ele.length})</h2>
+        ${ele.length ? `<div class="tbl-wrap"><table><thead><tr><th>#</th><th>Máquina</th><th>Estrutura pronta</th><th>Começa</th><th>Termina (previsto)</th></tr></thead><tbody>${ele.map((r, i) => `<tr onclick="location.hash='#/maquina/${r.m.id}'"><td><b>${i + 1}º</b></td><td>${mq(r.m)}</td><td>${fmtD(r.sEnd)}${r.sDone ? " " + badge("pronta", "ok") : ""}</td><td>${fmtD(r.eStart)}</td><td><b>${fmtD(r.eEnd)}</b></td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">Nada na fila da elétrica.</p>`}</div>
+      <div class="card"><h2>📦 Previsão de entrega × prazo do cliente</h2>
+        <div class="tbl-wrap"><table><thead><tr><th>#</th><th>Máquina</th><th>Estrutura</th><th>Elétrica</th><th>Testes</th><th>Pronta p/ envio</th><th>Prazo cliente</th><th>Situação</th></tr></thead><tbody>${sc.map((r) => `<tr class="${r.slack != null && r.slack < 0 ? "late" : ""}" onclick="location.hash='#/maquina/${r.m.id}'"><td>${r.pos}º</td><td>${mq(r.m)}</td><td>${fmtD(r.sEnd)}${r.sDone ? " ✔" : ""}</td><td>${fmtD(r.eEnd)}${r.eDone ? " ✔" : ""}</td><td>${fmtD(r.tEnd)}${r.m.testDone ? " ✔" : ""}</td><td><b>${fmtD(r.ready)}</b></td><td>${fmtD(r.m.dueDate) || "—"}</td><td>${slackBadge(r.slack)}</td></tr>`).join("")}</tbody></table></div></div>`}`;
+  }
+  function vConfig(el) {
+    const c = cfg(), ms = DB.all("models").filter((m) => m.active !== false);
+    el.innerHTML = `<div class="page-head"><div><h1>Configuração</h1><div class="muted small">Quantos dias leva cada etapa em cada modelo. A Fila de produção usa esses números para calcular as datas.</div></div></div>
+      <form class="card" onsubmit="A.saveConfig(event)"><h2>Dias por etapa</h2>
+        <div class="tbl-wrap"><table><thead><tr><th>Etapa</th>${ms.map((m) => `<th class="r">${esc(m.name)}</th>`).join("")}</tr></thead><tbody>
+        ${DUR_STEPS.map(([k, l]) => `<tr><td>${l}</td>${ms.map((m) => `<td class="r"><input class="num" type="number" min="0" step="1" name="d_${m.id}_${k}" value="${durOf(m.id, k)}"> dias</td>`).join("")}</tr>`).join("")}
+        <tr><td><b>Total até ficar pronta</b></td>${ms.map((m) => `<td class="r"><b>${DUR_STEPS.reduce((a, [k]) => a + durOf(m.id, k), 0)} dias</b></td>`).join("")}</tr></tbody></table></div>
+        <label class="row-check"><input type="checkbox" name="workdays" ${c.workdays ? "checked" : ""}> Contar só dias úteis (segunda a sexta)</label>
+        <div class="row-actions"><span class="grow"></span><button class="btn primary">Salvar</button></div></form>`;
+  }
+
+  async function createMachine(o) {
+    const y = new Date().getFullYear();
+    const seq = await nextCounter("machine");
+    const m = { id: DB.uid(), number: `GC-${y}-${String(seq).padStart(3, "0")}`, orderDate: today(), priority: "normal", checks: {}, checkNotes: {}, ...o };
+    if (!m.dueDate) { const md = DB.get("models", m.model); if (md && md.leadDays) m.dueDate = addDays(m.orderDate, num(md.leadDays)); }
+    STAGES.forEach((s) => { const t = DB.get("templates", m.model + "_" + s.key); m.checks[s.key] = t ? t.items.map((x) => ({ t: x, ok: false })) : []; });
+    await DB.put("machines", m); await DB.log(`Máquina criada (${modelName(m.model)}) no cadastro do cliente`, m.id);
+    return m;
+  }
   // ---------------- etiqueta / romaneio ----------------
   function vEtiqueta(el, id) {
     const m = DB.get("machines", id); if (!m) return vPainel(el);
@@ -445,6 +531,7 @@
           <tr><th>Contato</th><td>${esc(c.contact || "")} ${esc(c.phone || "")}</td><th>NF</th><td>${esc(m.invoice || "")}</td></tr>
           <tr><th>Envio</th><td>${fmtD(m.shipDone || m.shipDue)}</td><th>Instalação</th><td>${fmtD(m.installDate)} ${esc(m.installTime || "")} ${esc(m.installer || "")}</td></tr>
         </table>
+        ${kitList(m).length ? `<h3>Peças a mais e insumos</h3><ul class="lbl-ck">${kitList(m).map(({ b, it }) => `<li>${((m.kit || {})[it.id] || {}).ok ? "☑" : "☐"} ${b.qty} ${esc(it.unit || "UN")} — ${esc(it.desc)}</li>`).join("")}</ul>` : ""}
         <h3>Checklist de saída</h3>
         <ul class="lbl-ck">${exp.map((x) => `<li>${x.ok ? "☑" : "☐"} ${esc(x.t)}</li>`).join("")}</ul>
         <div class="sign"><div>Conferido por (saída)</div><div>Recebido por (cliente)</div></div>
@@ -537,18 +624,18 @@
           <label class="row-check"><input type="radio" name="pm" ${plan.mode === "sim" ? "checked" : ""} onchange="A.plan('mode','sim')"> Simular quantidade:</label>
           ${activeModels().map((md) => `<label class="inline-num">${esc(md.name)} <input type="number" min="0" value="${num(plan.sim[md.id])}" onchange="A.planSim('${md.id}',this.value)" ${plan.mode === "sim" ? "" : "disabled"}></label>`).join("")}
         </div>
-        <p class="muted small">COMPRAR = necessário − tenho aqui − com o Rafael − a chegar − pedidos já abertos. Itens abaixo do estoque mínimo também aparecem.</p>
+        <p class="muted small">COMPRAR = necessário − estoque Granifer Cnc − estoque Rafael − a chegar − pedidos já abertos. Itens abaixo do estoque mínimo também aparecem.</p>
         ${setorChips()}
         <div class="filters"><input placeholder="Buscar item ou fornecedor…" value="${esc(plan.q)}" oninput="A.plan('q',this.value,true)">
           <label class="row-check"><input type="checkbox" ${plan.onlyBuy ? "checked" : ""} onchange="A.plan('onlyBuy',this.checked)"> Só o que falta comprar</label>
           <span class="grow"></span><button class="btn" onclick="A.genPOs()">Gerar pedidos dos marcados</button></div>
-        <div class="tbl-wrap"><table><thead><tr><th><input type="checkbox" onchange="$$('.nsel').forEach(c=>c.checked=this.checked)"></th><th>ID</th><th>Item</th><th>UN</th><th class="r">Necessário</th><th class="r">Aqui</th><th class="r">Rafael</th><th class="r">A chegar</th><th class="r">Pedidos abertos</th><th class="r">COMPRAR</th><th>Fornecedor</th></tr></thead>
-        <tbody>${rows.map((r) => `<tr class="${r.buy > 0 ? "buy" : ""}"><td>${r.buy > 0 ? `<input type="checkbox" class="nsel" value="${esc(r.it.id)}" data-q="${r.buy}">` : ""}</td><td>${esc(r.it.id)}</td><td>${esc(r.it.desc)}${r.belowMin ? " " + badge("abaixo do mínimo", "warn") : ""}</td><td>${esc(r.it.unit)}</td><td class="r">${r.need}</td><td class="r">${r.here}</td><td class="r">${r.raf}</td><td class="r">${r.arr}</td><td class="r">${r.po}</td><td class="r"><b>${r.buy}</b></td><td>${esc(r.it.supplier || "")}</td></tr>`).join("") || `<tr><td colspan="11" class="muted">Nada para comprar.</td></tr>`}</tbody></table></div>
+        <div class="tbl-wrap"><table><thead><tr><th><input type="checkbox" onchange="$$('.nsel').forEach(c=>c.checked=this.checked)"></th><th>ID</th><th>Item</th><th>UN</th><th class="r">Necessário</th><th class="r">Granifer Cnc</th><th class="r">Rafael</th><th class="r">A chegar</th><th class="r">Pedidos abertos</th><th class="r">COMPRAR</th><th>Fornecedor</th></tr></thead>
+        <tbody>${rows.map((r) => `<tr class="${r.buy > 0 ? "buy" : ""}"><td>${r.buy > 0 ? `<input type="checkbox" class="nsel" value="${esc(r.it.id)}" data-q="${r.buy}">` : ""}</td><td>${esc(r.it.id)}</td><td>${esc(r.it.desc)}${r.belowMin ? " " + badge("abaixo do mínimo", "warn") : ""}</td><td>${esc(r.it.unit)}</td><td class="r">${r.need}</td><td class="r">${r.here}</td><td class="r">${r.raf}</td><td class="r">${r.arr}</td><td class="r">${r.po}</td><td class="r"><b>${r.buy}</b></td><td>${supCell(r.it.supplier)}</td></tr>`).join("") || `<tr><td colspan="11" class="muted">Nada para comprar.</td></tr>`}</tbody></table></div>
       </div>
       <div class="card">
         <div class="page-head"><h2>Pedidos de compra</h2><select onchange="A.poF(this.value)">${[["abertos", "Abertos"], ["A pedir", "A pedir"], ["Pedido", "Pedido / a caminho"], ["Recebido", "Recebidos"], ["Cancelado", "Cancelados"], ["todos", "Todos"]].map(([v, l]) => opt(v, l, poFilter)).join("")}</select></div>
         <div class="tbl-wrap"><table><thead><tr><th>Nº</th><th>Item</th><th class="r">Qtd</th><th>Fornecedor</th><th>Status</th><th>Pedido em</th><th>Previsão</th><th>Recebido</th><th></th></tr></thead>
-        <tbody>${pos.map((p) => `<tr class="${p.status !== "Recebido" && p.eta && p.eta < today() && p.status === "Pedido" ? "late" : ""}"><td>${esc(p.number)}</td><td>${esc(itemDesc(p.item))}</td><td class="r">${p.qty}</td><td>${esc(p.supplier || "")}</td><td>${badge(p.status, { "A pedir": "warn", Pedido: "info", Recebido: "ok", Cancelado: "mute" }[p.status])}</td><td>${fmtD(p.orderDate)}</td><td>${fmtD(p.eta)}</td><td>${fmtD(p.receivedDate)}</td>
+        <tbody>${pos.map((p) => `<tr class="${p.status !== "Recebido" && p.eta && p.eta < today() && p.status === "Pedido" ? "late" : ""}"><td>${esc(p.number)}</td><td>${esc(itemDesc(p.item))}</td><td class="r">${p.qty}</td><td onclick="event.stopPropagation()">${supCell(p.supplier)}</td><td>${badge(p.status, { "A pedir": "warn", Pedido: "info", Recebido: "ok", Cancelado: "mute" }[p.status])}</td><td>${fmtD(p.orderDate)}</td><td>${fmtD(p.eta)}</td><td>${fmtD(p.receivedDate)}</td>
           <td class="nowrap">${p.status === "A pedir" ? `<button class="btn sm" onclick="A.poStatus('${p.id}','Pedido')">Marcar pedido</button>` : ""}${p.status === "Pedido" ? `<button class="btn sm primary" onclick="A.poReceive('${p.id}')">Receber</button>` : ""} <button class="btn sm ghost" onclick="A.editPO('${p.id}')">Editar</button></td></tr>`).join("") || `<tr><td colspan="9" class="muted">Nenhum pedido.</td></tr>`}</tbody></table></div>
       </div>`;
   }
@@ -563,36 +650,107 @@
       <label>Previsão de chegada<input type="date" name="eta" value="${esc(p.eta || "")}"></label>
       <label>Valor unitário (R$)<input type="number" step="0.01" name="price" value="${esc(p.price || "")}"></label></div>
       <label>Observação<input name="notes" value="${esc(p.notes || "")}"></label>
-      <datalist id="suppliers">${[...new Set(DB.all("items").map((i) => i.supplier).concat(DB.all("purchases").map((x) => x.supplier)).filter(Boolean))].map((s) => `<option value="${esc(s)}">`).join("")}</datalist>
+      <datalist id="suppliers">${[...new Set(DB.all("suppliers").map((x) => x.name).concat(DB.all("items").map((i) => i.supplier), DB.all("purchases").map((x) => x.supplier)).filter(Boolean))].map((s) => `<option value="${esc(s)}">`).join("")}</datalist>
       <div class="row-actions">${p.id ? `<button type="button" class="btn danger" onclick="A.delPO('${p.id}')">Excluir</button>` : ""}<span class="grow"></span><button type="button" class="btn" onclick="A.close()">Cancelar</button><button class="btn primary">Salvar</button></div></form>`;
   }
 
   // ======================================================
   // ESTOQUE
   // ======================================================
-  let sq = { q: "", setor: "" };
+  let sq = { q: "", setor: "", forn: "", f: "", edit: false };
+  // situação de um item no estoque
+  function stockState(i) {
+    const tot = num(i.stock) + num(i.rafael);
+    if (tot <= 0) return { k: "zero", label: "Zerado", cls: "bad" };
+    if (num(i.min) && tot < num(i.min)) return { k: "baixo", label: "Abaixo do mínimo", cls: "warn" };
+    return { k: "ok", label: "OK", cls: "ok" };
+  }
   function vEstoque(el) {
     const editAll = can("estoque"), editRaf = can("estoque.rafael");
+    if (sq.f === undefined) sq.f = "";
+    const all = DB.all("items");
+    const cnt = { baixo: all.filter((i) => stockState(i).k === "baixo").length, zero: all.filter((i) => stockState(i).k === "zero").length, chegar: all.filter((i) => num(i.arriving) > 0).length, rafael: all.filter((i) => num(i.rafael) > 0).length, semforn: all.filter((i) => !i.supplier).length };
     const draw = () => {
       let items = DB.all("items").sort((a, b) => a.id.localeCompare(b.id));
       const q = sq.q.toLowerCase();
       if (q) items = items.filter((i) => (i.id + " " + i.desc + " " + (i.code || "") + " " + (i.supplier || "")).toLowerCase().includes(q));
       if (sq.setor) items = items.filter((i) => i.setor === sq.setor);
-      const ni = (i, f, ok) => ok ? `<input class="num" type="number" step="any" value="${num(i[f])}" onchange="A.stockSet('${esc(i.id)}','${f}',this.value)">` : num(i[f]);
-      $("#slist").innerHTML = `<div class="tbl-wrap"><table><thead><tr><th>ID</th><th>Descrição</th><th>Setor</th><th>UN</th><th class="r">Estoque aqui</th><th class="r">Com o Rafael</th><th class="r">Total</th><th class="r">A chegar</th><th class="r">Mínimo</th><th>Fornecedor</th><th></th></tr></thead>
-      <tbody>${items.map((i) => `<tr class="${num(i.min) && num(i.stock) + num(i.rafael) < num(i.min) ? "buy" : ""}"><td>${esc(i.id)}</td><td>${esc(i.desc)}${i.code ? `<br><small class="muted">cód. ${esc(i.code)}</small>` : ""}</td><td>${esc(i.setor || "")}</td><td>${esc(i.unit)}</td>
-        <td class="r">${ni(i, "stock", editAll)}</td><td class="r">${ni(i, "rafael", editRaf)}</td><td class="r"><b>${num(i.stock) + num(i.rafael)}</b></td><td class="r">${ni(i, "arriving", editAll)}</td><td class="r">${ni(i, "min", editAll)}</td><td>${esc(i.supplier || "")}</td>
-        <td class="nowrap">${editAll || editRaf ? `<button class="btn sm" onclick="A.moveItem('${esc(i.id)}')">Movimentar</button>` : ""}${editAll ? ` <button class="btn sm ghost" onclick="A.editItem('${esc(i.id)}')">Editar</button>` : ""}</td></tr>`).join("")}</tbody></table></div><p class="muted small">${items.length} itens</p>`;
+      if (sq.forn) items = items.filter((i) => (sq.forn === "_sem" ? !i.supplier : i.supplier === sq.forn));
+      if (sq.f === "baixo") items = items.filter((i) => stockState(i).k === "baixo");
+      if (sq.f === "zero") items = items.filter((i) => stockState(i).k === "zero");
+      if (sq.f === "chegar") items = items.filter((i) => num(i.arriving) > 0);
+      if (sq.f === "rafael") items = items.filter((i) => num(i.rafael) > 0);
+      const ed = !!sq.edit;
+      const cell = (i, f, ok) => ed && ok ? `<input class="num" type="number" step="any" value="${num(i[f])}" onclick="event.stopPropagation()" onchange="A.stockSet('${esc(i.id)}','${f}',this.value)">` : `<span class="${num(i[f]) ? "" : "zerotxt"}">${num(i[f])}</span>`;
+      $("#slist").innerHTML = `<div class="tbl-wrap"><table class="stock"><thead><tr><th>Item</th><th>Setor</th><th class="r">Granifer Cnc</th><th class="r">Rafael</th><th class="r">Total</th><th class="r">A chegar</th><th class="r">Mínimo</th><th>Situação</th><th>Fornecedor</th><th></th></tr></thead>
+      <tbody>${items.map((i) => { const st = stockState(i); return `<tr class="st-${st.k}" onclick="A.itemInfo('${esc(i.id)}')">
+        <td class="desc"><span class="iid">${esc(i.id)}</span> ${esc(i.desc)}<div class="small muted">${esc(i.unit || "UN")}${i.code ? " · cód. " + esc(i.code) : ""}${i.link ? ` · <a href="${esc(safeUrl(i.link))}" target="_blank" rel="noopener" onclick="event.stopPropagation()">🔗 link do produto</a>` : ""}</div></td>
+        <td>${setorBadge(i.setor)}</td>
+        <td class="r">${cell(i, "stock", editAll)}</td><td class="r">${cell(i, "rafael", editRaf)}</td><td class="r tot">${num(i.stock) + num(i.rafael)}</td><td class="r">${cell(i, "arriving", editAll)}</td><td class="r">${cell(i, "min", editAll)}</td>
+        <td>${badge(st.label, st.cls)}</td>
+        <td onclick="event.stopPropagation()">${supCell(i.supplier)}</td>
+        <td class="nowrap" onclick="event.stopPropagation()">${editAll || editRaf ? `<button class="btn sm" onclick="A.moveItem('${esc(i.id)}')">Movimentar</button>` : ""}${editAll ? ` <button class="btn sm ghost" onclick="A.editItem('${esc(i.id)}')">Editar</button>` : ""}</td></tr>`; }).join("") || `<tr><td colspan="10" class="muted">Nenhum item encontrado.</td></tr>`}</tbody></table></div><p class="muted small">${items.length} de ${all.length} itens</p>`;
     };
+    const k = (f, n, label, cls) => `<a class="kpi ${n && cls ? cls : ""} ${sq.f === f ? "on" : ""}" href="javascript:A.sq('f','${f}',1)"><b>${n}</b><span>${label}</span></a>`;
+    const sups = [...new Set(DB.all("items").map((i) => i.supplier).filter(Boolean))].sort();
     const moves = DB.all("moves").sort((a, b) => b.at.localeCompare(a.at)).slice(0, 30);
     el.innerHTML = `
-      <div class="page-head"><h1>Estoque</h1><div>${editAll ? `<button class="btn primary" onclick="A.editItem('')">+ Novo item</button>` : ""}</div></div>
-      <div class="card filters"><input placeholder="Buscar item…" value="${esc(sq.q)}" oninput="A.sq('q',this.value)">
-        <select onchange="A.sq('setor',this.value)">${opt("", "Todos os setores", sq.setor)}${[...new Set(DB.all("items").map((i) => i.setor).filter(Boolean))].map((s) => opt(s, s, sq.setor)).join("")}</select>
-        <span class="muted small">${editRaf && !editAll ? "Você pode atualizar a coluna “Com o Rafael”." : "Alterações nos números ficam registradas nas movimentações."}</span></div>
+      <div class="page-head"><h1>Estoque</h1><div>${editAll ? `<button class="btn" onclick="location.hash='#/fornecedores'">🏪 Fornecedores</button> <button class="btn primary" onclick="A.editItem('')">+ Novo item</button>` : ""}</div></div>
+      <div class="kpis">${k("", all.length, "itens cadastrados")}${k("baixo", cnt.baixo, "abaixo do mínimo", "warn")}${k("zero", cnt.zero, "zerados", "bad")}${k("chegar", cnt.chegar, "itens a chegar")}${k("rafael", cnt.rafael, "itens no estoque do Rafael")}</div>
+      <div class="card filters"><input placeholder="🔍 Buscar por nome, código, ID…" value="${esc(sq.q)}" oninput="A.sq('q',this.value)">
+        <select onchange="A.sq('setor',this.value)">${opt("", "Todos os setores", sq.setor)}${[...new Set(DB.all("items").map((i) => i.setor).filter(Boolean))].map((s) => opt(s, s.charAt(0) + s.slice(1).toLowerCase(), sq.setor)).join("")}</select>
+        <select onchange="A.sq('forn',this.value)">${opt("", "Todos os fornecedores", sq.forn)}${opt("_sem", `Sem fornecedor (${cnt.semforn})`, sq.forn)}${sups.map((s) => opt(s, s, sq.forn)).join("")}</select>
+        <span class="grow"></span>
+        ${editAll || editRaf ? `<button class="btn ${sq.edit ? "primary" : ""}" onclick="A.sq('edit',!A._sqEdit(),1)">${sq.edit ? "✔ Terminar edição" : "✏️ Editar quantidades"}</button>` : ""}</div>
+      ${sq.edit ? `<p class="hint">${editRaf && !editAll ? "Você pode mudar a coluna “Rafael” (o seu estoque)." : "Mude os números direto na tabela. Cada alteração fica registrada nas movimentações."}</p>` : ""}
       <div class="card" id="slist"></div>
-      <div class="card"><h2>Últimas movimentações</h2>${moves.length ? `<div class="tbl-wrap"><table><thead><tr><th>Quando</th><th>Quem</th><th>Item</th><th>Onde</th><th class="r">Qtd</th><th>Motivo</th></tr></thead><tbody>${moves.map((mv) => `<tr><td>${fmtDT(mv.at)}</td><td>${esc(mv.user)}</td><td>${esc(itemDesc(mv.item))}</td><td>${mv.where === "rafael" ? "Rafael" : mv.where === "arriving" ? "A chegar" : mv.where === "min" ? "Mínimo" : "Aqui"}</td><td class="r">${mv.qty > 0 ? "+" : ""}${mv.qty}</td><td>${esc(mv.reason)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">Nenhuma ainda.</p>`}</div>`;
+      <div class="card"><h2>Últimas movimentações</h2>${moves.length ? `<div class="tbl-wrap"><table><thead><tr><th>Quando</th><th>Quem</th><th>Item</th><th>Onde</th><th class="r">Qtd</th><th>Motivo</th></tr></thead><tbody>${moves.map((mv) => `<tr><td>${fmtDT(mv.at)}</td><td>${esc(mv.user)}</td><td>${esc(itemDesc(mv.item))}</td><td>${mv.where === "rafael" ? "Rafael" : mv.where === "arriving" ? "A chegar" : mv.where === "min" ? "Mínimo" : "Granifer Cnc"}</td><td class="r">${mv.qty > 0 ? "+" : ""}${mv.qty}</td><td>${esc(mv.reason)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">Nenhuma ainda.</p>`}</div>`;
     A._drawS = draw; draw();
+  }
+  const setorBadge = (s) => s ? `<span class="badge ${/EL[EÉ]TRICA/.test(s) ? "info" : /ESTRUTURA/.test(s) ? "warn" : /PE[ÇC]AS/.test(s) ? "ok" : /INSUMO/.test(s) ? "pur" : "mute"}">${esc(s.charAt(0) + s.slice(1).toLowerCase())}</span>` : "";
+
+  // ======================================================
+  // FORNECEDORES
+  // ======================================================
+  const SUP_TYPES = ["Loja / distribuidor", "Site / loja online", "Fabricante", "Representante", "Prestador de serviço", "Outro"];
+  const digits = (t) => String(t || "").replace(/\D/g, "");
+  const brPhone = (t) => { const d = digits(t); return d.length >= 12 ? d : d.length >= 10 ? "55" + d : d; };
+  function safeUrl(u) { u = String(u || "").trim(); if (!u) return ""; if (/^javascript:/i.test(u)) return ""; return /^https?:\/\//i.test(u) ? u : "https://" + u; }
+  const supByName = (name) => name ? DB.all("suppliers").find((x) => (x.name || "").toLowerCase() === String(name).toLowerCase()) : null;
+  function supLinks(sp) {
+    if (!sp) return "";
+    const a = [];
+    if (sp.whatsapp || sp.phone) a.push(`<a class="ico" title="WhatsApp" href="https://wa.me/${brPhone(sp.whatsapp || sp.phone)}" target="_blank" rel="noopener">💬</a>`);
+    if (sp.phone) a.push(`<a class="ico" title="Ligar ${esc(sp.phone)}" href="tel:+${brPhone(sp.phone)}">📞</a>`);
+    if (sp.email) a.push(`<a class="ico" title="${esc(sp.email)}" href="mailto:${esc(sp.email)}">✉️</a>`);
+    if (sp.site) a.push(`<a class="ico" title="Abrir site" href="${esc(safeUrl(sp.site))}" target="_blank" rel="noopener">🌐</a>`);
+    return a.join("");
+  }
+  function supCell(name) {
+    if (!name) return `<span class="muted small">—</span>`;
+    const sp = supByName(name);
+    return `<a href="javascript:A.supInfo('${esc(sp ? sp.id : "")}','${esc(name).replace(/'/g, "")}')">${esc(name)}</a> ${supLinks(sp)}`;
+  }
+  let fq = "";
+  function vFornecedores(el) {
+    const ed = can("estoque") || can("compras");
+    const draw = () => {
+      let list = DB.all("suppliers").sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+      if (fq) list = list.filter((x) => Object.values(x).join(" ").toLowerCase().includes(fq.toLowerCase()));
+      $("#flist").innerHTML = list.length ? `<div class="supgrid">${list.map((sp) => {
+        const n = DB.all("items").filter((i) => i.supplier === sp.name).length;
+        return `<div class="supcard" onclick="A.supInfo('${sp.id}')"><div class="suphead"><b>${esc(sp.name)}</b>${sp.type ? badge(sp.type, sp.type.startsWith("Site") ? "info" : "mute") : ""}</div>
+          ${sp.contact ? `<div class="small">👤 ${esc(sp.contact)}</div>` : ""}
+          ${sp.phone ? `<div class="small">📞 ${esc(sp.phone)}</div>` : ""}${sp.whatsapp && sp.whatsapp !== sp.phone ? `<div class="small">💬 ${esc(sp.whatsapp)}</div>` : ""}
+          ${sp.email ? `<div class="small">✉️ ${esc(sp.email)}</div>` : ""}
+          ${sp.site ? `<div class="small ell">🌐 <a href="${esc(safeUrl(sp.site))}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${esc(sp.site.replace(/^https?:\/\//, ""))}</a></div>` : ""}
+          ${sp.city ? `<div class="small muted">📍 ${esc(sp.city)}</div>` : ""}
+          <div class="supfoot" onclick="event.stopPropagation()"><span class="muted small">${n} ite${n === 1 ? "m" : "ns"}</span><span class="grow"></span>${supLinks(sp)}</div></div>`;
+      }).join("")}</div>` : `<p class="muted">Nenhum fornecedor ${fq ? "encontrado" : "cadastrado ainda"}.</p>`;
+    };
+    el.innerHTML = `<div class="page-head"><div><h1>Fornecedores</h1><div class="muted small">Telefone, WhatsApp, e-mail e site de cada fornecedor. Clique para ver os itens que ele fornece.</div></div>${ed ? `<button class="btn primary" onclick="A.editSup('')">+ Novo fornecedor</button>` : ""}</div>
+      <div class="card filters"><input placeholder="🔍 Buscar fornecedor…" value="${esc(fq)}" oninput="A.fq(this.value)"></div><div id="flist"></div>`;
+    A._drawF = draw; draw();
   }
 
   // ======================================================
@@ -627,7 +785,11 @@
       <p class="muted small">Cada modelo tem a própria lista de material (por máquina) e os próprios checklists. Itens “TODAS” da planilha foram colocados nos dois modelos.</p>`;
   }
   let modTab = "bom";
-  const canBomItem = (it) => isAdmin() || (can("bom.estrutura") && (it.setor || "") === "ESTRUTURA E MECÂNICA");
+  // setores que o Rafael (e o Victor) podem editar na lista do modelo
+  const RAFSET = ["ESTRUTURA E MECÂNICA", "PEÇAS A MAIS", "INSUMOS"];
+  // o que acompanha a máquina no envio
+  const KITSET = ["PEÇAS A MAIS", "INSUMOS"];
+  const canBomItem = (it) => isAdmin() || (can("bom.estrutura") && RAFSET.includes(it.setor || ""));
   function vModelo(el, id) {
     const m = DB.get("models", id); if (!m) return vModelos(el);
     const ed = isAdmin();
@@ -637,7 +799,7 @@
       const all = DB.all("bom").filter((b) => b.model === id).map((b) => ({ b, it: DB.get("items", b.item) || { desc: b.item, unit: "" } }));
       const bom = all.filter((x) => !setorF || (x.it.setor || "") === setorF).sort((a, b) => (a.it.setor || "").localeCompare(b.it.setor || "") || a.it.desc.localeCompare(b.it.desc));
       const inBom = new Set(all.map((x) => x.b.item));
-      const addable = DB.all("items").filter((i) => !inBom.has(i.id) && (ed || (i.setor || "") === "ESTRUTURA E MECÂNICA")).sort((a, b) => a.desc.localeCompare(b.desc));
+      const addable = DB.all("items").filter((i) => !inBom.has(i.id) && (ed || RAFSET.includes(i.setor || ""))).sort((a, b) => a.desc.localeCompare(b.desc));
       const nEst = all.filter((x) => x.it.setor === "ESTRUTURA E MECÂNICA").length;
       body = `${setorChips()}
         ${edS ? `<form class="filters" onsubmit="A.addBom(event,'${id}')"><select name="item" required>${addable.length ? addable.map((i) => opt(i.id, `${i.id} · ${i.desc}`)).join("") : opt("", "— nenhum item disponível; use “Novo item” —")}</select><input type="number" step="any" name="qty" placeholder="Qtd por máquina" required style="width:140px"><button class="btn primary">Adicionar item</button>
@@ -684,7 +846,7 @@
       <div class="card"><h2>O que cada perfil pode fazer</h2><ul class="list">
         <li><b>Administrador</b> — tudo: modelos, listas de material, checklists, usuários, backup.</li>
         <li><b>Compras / Planejamento</b> (Victor) — lista de compras e pedidos, estoque, clientes, cadastro de máquinas, agendamento da máquina, prazos, entrega da estrutura, entrega da elétrica, envio e instalação; marca todos os checklists.</li>
-        <li><b>Montagem da estrutura</b> (Rafael) — vê máquinas, listas e agenda; marca checklist de material e de estrutura; informa data de entrega da estrutura; atualiza o estoque “com o Rafael”.</li>
+        <li><b>Estrutura e mecânica</b> (Rafael) — vê máquinas, listas, fila e agenda; marca checklist de material, estrutura e peças a mais; informa entrega da estrutura; cuida do estoque do Rafael; edita a lista de estrutura, mecânica e peças a mais; envia projetos.</li>
         <li><b>Montagem elétrica</b> — checklists de elétrica e testes; datas de elétrica/testes.</li>
         <li><b>Instalação</b> — checklists de saída e instalação; agenda e conclusão da instalação.</li>
         <li><b>Somente consulta</b> — vê tudo, não altera.</li></ul>
@@ -701,7 +863,7 @@
         <button class="btn" onclick="A.exportAll(true)">Baixar backup com fotos e arquivos</button>
         <label class="btn">Restaurar backup<input type="file" accept=".json" hidden onchange="A.importAll(this.files[0])"></label></div>
       <div class="card"><h2>Exportar para Excel (CSV)</h2>
-        <button class="btn" onclick="A.exportCSV('items')">Estoque</button> <button class="btn" onclick="A.exportCSV('machines')">Máquinas</button> <button class="btn" onclick="A.exportCSV('clients')">Clientes</button> <button class="btn" onclick="A.exportCSV('purchases')">Pedidos de compra</button> <button class="btn" onclick="A.exportCSV('bom')">Listas de material</button> <button class="btn" onclick="A.exportCSV('maint')">Manutenções</button> <button class="btn" onclick="A.exportCSV('docs')">Documentos</button></div>
+        <button class="btn" onclick="A.exportCSV('items')">Estoque</button> <button class="btn" onclick="A.exportCSV('machines')">Máquinas</button> <button class="btn" onclick="A.exportCSV('clients')">Clientes</button> <button class="btn" onclick="A.exportCSV('purchases')">Pedidos de compra</button> <button class="btn" onclick="A.exportCSV('suppliers')">Fornecedores</button> <button class="btn" onclick="A.exportCSV('bom')">Listas de material</button> <button class="btn" onclick="A.exportCSV('maint')">Manutenções</button> <button class="btn" onclick="A.exportCSV('docs')">Documentos</button></div>
       <div class="card"><h2>Modo de armazenamento</h2>
         <p>Atual: <b>${DB.mode === "supabase" ? "Compartilhado (Supabase) — todos veem os mesmos dados" : "Local — os dados ficam só neste navegador"}</b></p>
         ${DB.mode === "local" ? `<p class="muted">Para Rafael e Victor usarem do celular deles com os mesmos dados, configure o Supabase (passo a passo no README.md) e importe este backup lá.</p><button class="btn danger" onclick="A.resetLocal()">Apagar tudo e recarregar da planilha</button>` : ""}</div>`;
@@ -747,13 +909,13 @@
   // ---------------- setores (filtro) ----------------
   let setorF = "";
   function setorChips() {
-    const setores = [...new Set(DB.all("items").map((i) => i.setor).filter(Boolean).concat(["ESTRUTURA E MECÂNICA"]))].sort();
+    const setores = [...new Set(DB.all("items").map((i) => i.setor).filter(Boolean).concat(RAFSET))].sort();
     return `<div class="seg chips">${[["", "Todos"]].concat(setores.map((s) => [s, s.charAt(0) + s.slice(1).toLowerCase()])).map(([v, l]) => `<button class="${setorF === v ? "on" : ""}" onclick="A.setor('${esc(v)}')">${esc(l)}</button>`).join("")}</div>`;
   }
   // estrutura e mecânica são um setor só
   function normSetor(v) { v = (v || "").trim().toUpperCase(); return /^(ESTRUTURA|MEC[AÂ]NICA|ESTRUTURA E MEC[AÂ]NICA|ESTRUTURA\/MEC[AÂ]NICA)$/.test(v) ? "ESTRUTURA E MECÂNICA" : v; }
   function nextItemId(setor) {
-    const pre = { "ELÉTRICA": "E", "MECÂNICA": "M", "ESTRUTURA E MECÂNICA": "S", "PNEUMÁTICA": "P" }[setor] || "X";
+    const pre = { "ELÉTRICA": "E", "MECÂNICA": "M", "ESTRUTURA E MECÂNICA": "S", "PNEUMÁTICA": "P", "PEÇAS A MAIS": "A", "INSUMOS": "I" }[setor] || "X";
     let n = 0;
     DB.all("items").forEach((i) => { const mm = new RegExp("^" + pre + "(\\d+)$").exec(i.id); if (mm) n = Math.max(n, +mm[1]); });
     return pre + String(n + 1).padStart(3, "0");
@@ -1096,7 +1258,7 @@
       const ph = DB.get("photos", id); await DB.delPhotoBlob(ph.path); await DB.del("photos", id);
       await DB.log("Foto excluída", ph.machine); closeModal(); route();
     },
-    newBomItem(model) { A.editItem("", { setor: isAdmin() ? "ELÉTRICA" : "ESTRUTURA E MECÂNICA", bomModel: model, ...(isAdmin() && setorF ? { setor: setorF } : {}) }); setTimeout(() => { const f = $('#modal [name="id"]'); const s = $('#modal [name="setor"]'); if (f && s) s.onchange = () => (f.value = nextItemId(normSetor(s.value))); }, 0); },
+    newBomItem(model) { A.editItem("", { setor: setorF && (isAdmin() || RAFSET.includes(setorF)) ? setorF : isAdmin() ? "ELÉTRICA" : "ESTRUTURA E MECÂNICA", bomModel: model, ...(isAdmin() && setorF ? { setor: setorF } : {}) }); setTimeout(() => { const f = $('#modal [name="id"]'); const s = $('#modal [name="setor"]'); if (f && s) s.onchange = () => (f.value = nextItemId(normSetor(s.value))); }, 0); },
     pasteBom(model) {
       const ms = DB.all("models");
       modal(`<form onsubmit="A.savePaste(event,'${model}')"><h2>Colar lista do Excel</h2>
@@ -1104,7 +1266,7 @@
         <textarea name="txt" rows="10" placeholder="TUBO METALON 100X50 CHAPA 3MM&#9;BARRA&#9;4&#10;GUIA LINEAR 25MM EIXO X&#9;M&#9;6"></textarea>
         <div class="fgrid"><label>Setor dos itens<input name="setor" value="${isAdmin() && setorF ? esc(setorF) : "ESTRUTURA E MECÂNICA"}" list="setores2" ${isAdmin() ? "" : "readonly"}></label>
         <label>Aplicar nos modelos<div>${ms.map((x) => `<label class="row-check"><input type="checkbox" name="mod" value="${x.id}" ${x.id === model ? "checked" : ""}> ${esc(x.name)}</label>`).join(" ")}</div></label></div>
-        <datalist id="setores2"><option value="ESTRUTURA E MECÂNICA"><option value="ELÉTRICA"><option value="PNEUMÁTICA"></datalist>
+        <datalist id="setores2"><option value="ESTRUTURA E MECÂNICA"><option value="PEÇAS A MAIS"><option value="INSUMOS"><option value="ELÉTRICA"><option value="PNEUMÁTICA"></datalist>
         <div class="row-actions"><span class="grow"></span><button type="button" class="btn" onclick="A.close()">Cancelar</button><button class="btn primary">Importar</button></div></form>`);
     },
     async savePaste(e, model) {
@@ -1215,6 +1377,33 @@
       closeModal(); toast("Salvo");
       if (isNew) location.hash = "#/maquina/" + m.id; else route();
     },
+    async kitCheck(mid, itemId, ok) {
+      const m = { ...DB.get("machines", mid) }; m.kit = { ...(m.kit || {}) };
+      m.kit[itemId] = ok ? { ok: true, by: DB.user.name, at: new Date().toISOString() } : { ok: false };
+      await DB.put("machines", m); await DB.log(`${ok ? "Separado" : "Desmarcado"}: ${itemDesc(itemId)}`, mid); route();
+    },
+    async filaMove(mid, dir) {
+      const list = filaOrder(), i = list.findIndex((m) => m.id === mid), j = i + dir;
+      if (j < 0 || j >= list.length) return;
+      [list[i], list[j]] = [list[j], list[i]];
+      await DB.putMany("machines", list.map((m, k) => ({ ...m, fila: k + 1 }))); route();
+    },
+    async filaApply() {
+      if (!confirm("Gravar nas máquinas as datas previstas (início da produção, prazo da estrutura, prazo da elétrica e envio previsto)? As etapas já concluídas não mudam.")) return;
+      const out = schedule().map((r) => {
+        const m = { ...r.m };
+        if (!m.structDone) { if (!m.prodStart) m.prodStart = r.sStart; m.structDue = r.sEnd; }
+        if (!m.elecDone) m.elecDue = r.eEnd;
+        if (!m.shipDone) m.shipDue = r.ready;
+        return m;
+      });
+      await DB.putMany("machines", out); await DB.log("Prazos previstos gravados pela fila de produção", ""); toast("Prazos gravados"); route();
+    },
+    async saveConfig(e) {
+      e.preventDefault(); const f = e.target; const days = {};
+      DB.all("models").forEach((m) => DUR_STEPS.forEach(([k]) => { const x = f["d_" + m.id + "_" + k]; if (x) (days[m.id] = days[m.id] || {})[k] = num(x.value); }));
+      await DB.put("meta", { id: "config", ...(DB.get("meta", "config") || {}), days, workdays: f.workdays.checked }); toast("Configuração salva"); route();
+    },
     async delMachine(id) {
       if (!confirm("Excluir esta máquina definitivamente? (Se quiser só parar, marque como Cancelada)")) return;
       for (const ph of DB.all("photos").filter((x) => x.machine === id)) { await DB.delPhotoBlob(ph.path); await DB.del("photos", ph.id); }
@@ -1288,6 +1477,12 @@
         <div class="fgrid"><label>Nº do cliente<input name="code" value="${esc(code)}" required ${ed}></label>${fld("name", "Nome / Razão social")}${fld("doc", "CNPJ / CPF")}${fld("contact", "Pessoa de contato")}${fld("phone", "Telefone / WhatsApp", "tel")}${fld("email", "E-mail", "email")}
         ${fld("address", "Endereço de instalação")}${fld("city", "Cidade")}${fld("uf", "UF")}${fld("cep", "CEP")}${fld("voltage", "Tensão da rede (ex.: 220V trifásico)")}${fld("seller", "Vendedor")}</div>
         <label>Observações<textarea name="notes" rows="2" ${ed}>${esc(c.notes || "")}</textarea></label>
+        ${!id && !fromMachine && can("maq.criar") ? `<fieldset><legend>Pedido de máquina (opcional)</legend><div class="fgrid">
+          <label>Modelo<select name="nm_model">${opt("", "— sem máquina agora —")}${activeModels().map((m) => opt(m.id, m.name)).join("")}</select></label>
+          <label>Quantidade<input type="number" name="nm_qty" min="1" value="1"></label>
+          <label>Prazo de entrega ao cliente<input type="date" name="nm_due"></label>
+          <label>Prioridade<select name="nm_pri">${opt("normal", "Normal")}${opt("alta", "Urgente")}</select></label></div>
+          <p class="hint">A máquina já entra na <b>Fila de produção</b>, e o site mostra se dá tempo de entregar no prazo.</p></fieldset>` : ""}
         <div class="row-actions">${id && isAdmin() ? `<button type="button" class="btn danger" onclick="A.delClient('${id}')">Excluir</button>` : ""}<span class="grow"></span><button type="button" class="btn" onclick="A.close()">Fechar</button>${ed ? "" : `<button class="btn primary">Salvar</button>`}</div></form>`;
       if (fromMachine) {
         // abre por cima do formulário de máquina guardando os valores digitados
@@ -1303,6 +1498,11 @@
       if (DB.all("clients").some((x) => x.code === c.code && x.id !== c.id)) return alert("Já existe cliente com esse número.");
       if (!id) await nextCounter("client");
       await DB.put("clients", c); toast("Cliente salvo");
+      if (f.nm_model && f.nm_model.value) {
+        const n = Math.max(1, Math.min(20, num(f.nm_qty.value) || 1)); let last;
+        for (let k = 0; k < n; k++) last = await createMachine({ model: f.nm_model.value, client: c.id, dueDate: f.nm_due.value, priority: f.nm_pri.value });
+        closeModal(); toast(`${n} máquina(s) criada(s) para ${c.name}`); location.hash = n === 1 ? "#/maquina/" + last.id : "#/fila"; return;
+      }
       if (fromMachine) {
         if (A._pendingMachine) {
           modal(A._pendingMachine);
@@ -1339,7 +1539,7 @@
     planSim(model, v) { plan.sim[model] = num(v); route(); },
     poF(v) { poFilter = v; route(); },
     exportNeeds() {
-      const rows = [["ID", "Item", "UN", "Necessário", "Aqui", "Rafael", "A chegar", "Pedidos abertos", "Comprar", "Fornecedor"]].concat(computeNeeds(plan.mode).map((r) => [r.it.id, r.it.desc, r.it.unit, r.need, r.here, r.raf, r.arr, r.po, r.buy, r.it.supplier || ""]));
+      const rows = [["ID", "Item", "UN", "Necessário", "Granifer Cnc", "Rafael", "A chegar", "Pedidos abertos", "Comprar", "Fornecedor"]].concat(computeNeeds(plan.mode).map((r) => [r.it.id, r.it.desc, r.it.unit, r.need, r.here, r.raf, r.arr, r.po, r.buy, r.it.supplier || ""]));
       downloadFile(`lista_compras_${today()}.csv`, csv(rows), "text/csv");
     },
     newPO(item, qty) { modal(poForm({ item, qty, status: "A pedir" })); },
@@ -1392,7 +1592,69 @@
     },
 
     // estoque
-    sq(k, v) { sq[k] = v; A._drawS(); },
+    sq(k, v, full) { sq[k] = v; if (full) route(); else A._drawS(); },
+    fq(v) { fq = v; A._drawF(); },
+    _sqEdit() { return !!sq.edit; },
+    itemInfo(id) {
+      const i = DB.get("items", id); if (!i) return; const st = stockState(i);
+      const boms = DB.all("bom").filter((b) => b.item === id && num(b.qty));
+      const pos = DB.all("purchases").filter((p) => p.item === id).sort((a, b) => (b.orderDate || "").localeCompare(a.orderDate || "")).slice(0, 5);
+      modal(`<h2><span class="iid">${esc(i.id)}</span> ${esc(i.desc)}</h2>
+        <p>${setorBadge(i.setor)} ${badge(st.label, st.cls)} <span class="muted small">${esc(i.unit || "UN")}${i.code ? " · cód. " + esc(i.code) : ""}</span></p>
+        <div class="kpis small4"><div class="kpi"><b>${num(i.stock)}</b><span>Granifer Cnc</span></div><div class="kpi"><b>${num(i.rafael)}</b><span>Rafael</span></div><div class="kpi"><b>${num(i.arriving)}</b><span>a chegar</span></div><div class="kpi"><b>${num(i.min)}</b><span>mínimo</span></div></div>
+        <p><b>Fornecedor:</b> ${supCell(i.supplier)}</p>
+        ${i.link ? `<p><b>Link do produto:</b> <a href="${esc(safeUrl(i.link))}" target="_blank" rel="noopener">${esc(i.link)}</a></p>` : ""}
+        ${boms.length ? `<p><b>Usado em:</b> ${boms.map((b) => `${modelName(b.model)} (${b.qty} por máquina)`).join(" · ")}</p>` : ""}
+        ${pos.length ? `<p><b>Últimos pedidos:</b><br>${pos.map((p) => `${esc(p.number)} · ${p.qty} ${esc(i.unit || "")} · ${esc(p.status)} ${p.orderDate ? "· " + fmtD(p.orderDate) : ""}`).join("<br>")}</p>` : ""}
+        <div class="row-actions"><span class="grow"></span>${can("estoque") || can("estoque.rafael") ? `<button class="btn" onclick="A.moveItem('${esc(id)}')">Movimentar</button>` : ""}${can("estoque") ? `<button class="btn" onclick="A.editItem('${esc(id)}')">Editar</button>` : ""}<button class="btn primary" onclick="A.close()">Fechar</button></div>`);
+    },
+    supInfo(id, name) {
+      const sp = id ? DB.get("suppliers", id) : null;
+      if (!sp) { if (can("estoque") || can("compras")) return A.editSup("", { name }); return; }
+      const its = DB.all("items").filter((i) => i.supplier === sp.name).sort((a, b) => a.id.localeCompare(b.id));
+      modal(`<h2>${esc(sp.name)} ${sp.type ? badge(sp.type, "mute") : ""}</h2>
+        <div class="supinfo">${sp.contact ? `<div>👤 ${esc(sp.contact)}</div>` : ""}${sp.phone ? `<div>📞 <a href="tel:+${brPhone(sp.phone)}">${esc(sp.phone)}</a></div>` : ""}${sp.whatsapp || sp.phone ? `<div>💬 <a href="https://wa.me/${brPhone(sp.whatsapp || sp.phone)}" target="_blank" rel="noopener">WhatsApp ${esc(sp.whatsapp || sp.phone)}</a></div>` : ""}
+        ${sp.email ? `<div>✉️ <a href="mailto:${esc(sp.email)}">${esc(sp.email)}</a></div>` : ""}${sp.site ? `<div>🌐 <a href="${esc(safeUrl(sp.site))}" target="_blank" rel="noopener">${esc(sp.site)}</a></div>` : ""}
+        ${sp.doc ? `<div>CNPJ: ${esc(sp.doc)}</div>` : ""}${sp.city ? `<div>📍 ${esc(sp.city)}</div>` : ""}${sp.terms ? `<div>Prazo / pagamento: ${esc(sp.terms)}</div>` : ""}</div>
+        ${sp.notes ? `<p class="small">${esc(sp.notes)}</p>` : ""}
+        <h3>Itens deste fornecedor (${its.length})</h3>
+        ${its.length ? `<div class="tbl-wrap"><table><tbody>${its.map((i) => `<tr><td><span class="iid">${esc(i.id)}</span> ${esc(i.desc)}</td><td class="r">${num(i.stock) + num(i.rafael)} ${esc(i.unit || "")}</td><td>${i.link ? `<a href="${esc(safeUrl(i.link))}" target="_blank" rel="noopener">🔗</a>` : ""}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted small">Nenhum item ligado. No estoque, edite o item e escolha este fornecedor.</p>`}
+        <div class="row-actions"><span class="grow"></span>${can("estoque") || can("compras") ? `<button class="btn" onclick="A.editSup('${sp.id}')">Editar</button>` : ""}<button class="btn primary" onclick="A.close()">Fechar</button></div>`);
+    },
+    editSup(id, preset) {
+      const sp = id ? DB.get("suppliers", id) : { type: SUP_TYPES[0], ...(preset || {}) };
+      modal(`<form onsubmit="A.saveSup(event,'${id}')"><h2>${id ? "Editar fornecedor" : "Novo fornecedor"}</h2>
+        <div class="fgrid"><label>Nome<input name="name" value="${esc(sp.name || "")}" required></label>
+        <label>Tipo<select name="type">${SUP_TYPES.map((t) => opt(t, t, sp.type)).join("")}</select></label>
+        <label>Pessoa de contato<input name="contact" value="${esc(sp.contact || "")}"></label>
+        <label>Telefone<input name="phone" value="${esc(sp.phone || "")}" placeholder="(11) 3333-4444" inputmode="tel"></label>
+        <label>WhatsApp<input name="whatsapp" value="${esc(sp.whatsapp || "")}" placeholder="(11) 99999-8888" inputmode="tel"></label>
+        <label>E-mail<input name="email" type="email" value="${esc(sp.email || "")}"></label>
+        <label>Site / link da loja<input name="site" value="${esc(sp.site || "")}" placeholder="www.loja.com.br"></label>
+        <label>CNPJ<input name="doc" value="${esc(sp.doc || "")}"></label>
+        <label>Cidade / UF<input name="city" value="${esc(sp.city || "")}"></label>
+        <label>Prazo de entrega / pagamento<input name="terms" value="${esc(sp.terms || "")}" placeholder="ex.: 5 dias · boleto 28 dias"></label></div>
+        <label>Observações<textarea name="notes" rows="2">${esc(sp.notes || "")}</textarea></label>
+        <div class="row-actions">${id && isAdmin() ? `<button type="button" class="btn danger" onclick="A.delSup('${id}')">Excluir</button>` : ""}<span class="grow"></span><button type="button" class="btn" onclick="A.close()">Cancelar</button><button class="btn primary">Salvar</button></div></form>`);
+    },
+    async saveSup(e, id) {
+      e.preventDefault(); const f = e.target;
+      const sp = id ? { ...DB.get("suppliers", id) } : { id: DB.uid() };
+      const old = sp.name;
+      ["name", "type", "contact", "phone", "whatsapp", "email", "site", "doc", "city", "terms", "notes"].forEach((k) => (sp[k] = f[k].value.trim()));
+      if (DB.all("suppliers").some((x) => x.id !== sp.id && (x.name || "").toLowerCase() === sp.name.toLowerCase())) return alert("Já existe um fornecedor com esse nome.");
+      await DB.put("suppliers", sp);
+      if (old && old !== sp.name) { // renomeou: atualiza os itens
+        const its = DB.all("items").filter((i) => i.supplier === old).map((i) => ({ ...i, supplier: sp.name }));
+        if (its.length) await DB.putMany("items", its);
+      }
+      closeModal(); toast("Fornecedor salvo"); route();
+    },
+    async delSup(id) {
+      const sp = DB.get("suppliers", id); const n = DB.all("items").filter((i) => i.supplier === sp.name).length;
+      if (!confirm(`Excluir o fornecedor ${sp.name}?${n ? ` Ele está ligado a ${n} item(ns) — os itens continuam, só perdem os contatos.` : ""}`)) return;
+      await DB.del("suppliers", id); closeModal(); route();
+    },
     async stockSet(id, field, v) {
       const it = DB.get("items", id), old = num(it[field]), nv = num(v);
       if (old === nv) return;
@@ -1402,8 +1664,8 @@
     },
     moveItem(id) {
       const it = DB.get("items", id), all = can("estoque");
-      modal(`<form onsubmit="A.saveMove(event,'${esc(id)}')"><h2>Movimentar</h2><p><b>${esc(it.desc)}</b><br>Aqui: ${num(it.stock)} · Com o Rafael: ${num(it.rafael)}</p>
-        <label>Tipo<select name="type">${all ? opt("in", "Entrada no estoque (aqui)") + opt("out", "Saída do estoque (aqui)") : ""}${opt("toraf", "Transferir daqui → Rafael")}${opt("fromraf", "Devolver do Rafael → aqui")}${opt("rafuse", "Rafael usou / consumiu")}</select></label>
+      modal(`<form onsubmit="A.saveMove(event,'${esc(id)}')"><h2>Movimentar</h2><p><b>${esc(it.desc)}</b><br>Granifer Cnc: ${num(it.stock)} · Rafael: ${num(it.rafael)}</p>
+        <label>Tipo<select name="type">${all ? opt("in", "Entrada no estoque Granifer Cnc") + opt("out", "Saída do estoque Granifer Cnc") : ""}${opt("toraf", "Transferir Granifer Cnc → Rafael")}${opt("fromraf", "Devolver Rafael → Granifer Cnc")}${opt("rafuse", "Rafael usou / consumiu")}</select></label>
         <label>Quantidade<input type="number" step="any" name="qty" required></label><label>Motivo / máquina<input name="reason"></label>
         <div class="row-actions"><span class="grow"></span><button type="button" class="btn" onclick="A.close()">Cancelar</button><button class="btn primary">Confirmar</button></div></form>`);
     },
@@ -1426,19 +1688,22 @@
         <label>ID<input name="id" value="${esc(it.id)}" ${id ? "disabled" : "required"} placeholder="ex.: E100 ou M010"></label>
         <label>Código fabricante<input name="code" value="${esc(it.code || "")}"></label>
         <label>Unidade<input name="unit" value="${esc(it.unit || "UN")}"></label>
-        <label>Setor<input name="setor" value="${esc(it.setor || "")}" list="setores" ${lockSetor ? "readonly" : ""}></label>
-        <label>Fornecedor<input name="supplier" value="${esc(it.supplier || "")}"></label>
+        <label>Setor${lockSetor ? `<select name="setor">${RAFSET.map((x) => opt(x, x.charAt(0) + x.slice(1).toLowerCase(), it.setor)).join("")}</select>` : `<input name="setor" value="${esc(it.setor || "")}" list="setores">`}</label>
+        <label>Fornecedor<input name="supplier" value="${esc(it.supplier || "")}" list="supnames" placeholder="escolha ou digite um novo"></label>
         <label>Estoque mínimo<input type="number" step="any" name="min" value="${esc(it.min || 0)}"></label></div>
         <label>Descrição<input name="desc" value="${esc(it.desc || "")}" required></label>
+        <label>Link do produto (se comprou pela internet)<input name="link" value="${esc(it.link || "")}" placeholder="cole aqui o endereço da página do produto"></label>
+        <datalist id="supnames">${DB.all("suppliers").map((x) => `<option value="${esc(x.name)}">`).join("")}</datalist>
         ${preset && preset.bomModel ? `<label>Quantidade por máquina (${esc(modelName(preset.bomModel))})<input type="number" step="any" name="bomQty" value="1"></label>` : ""}
-        <datalist id="setores"><option value="ELÉTRICA"><option value="ESTRUTURA E MECÂNICA"><option value="PNEUMÁTICA"></datalist>
+        <datalist id="setores"><option value="ELÉTRICA"><option value="ESTRUTURA E MECÂNICA"><option value="PEÇAS A MAIS"><option value="INSUMOS"><option value="PNEUMÁTICA"></datalist>
         <div class="row-actions">${id && isAdmin() ? `<button type="button" class="btn danger" onclick="A.delItem('${esc(id)}')">Excluir</button>` : ""}<span class="grow"></span><button type="button" class="btn" onclick="A.close()">Cancelar</button><button class="btn primary">Salvar</button></div></form>`);
     },
     async saveItem(e, id, bomModel) {
       e.preventDefault(); const f = e.target;
       const it = id ? { ...DB.get("items", id) } : { id: f.id.value.trim().toUpperCase(), stock: 0, rafael: 0, arriving: 0 };
       if (!id && DB.get("items", it.id)) return alert("Já existe item com esse ID.");
-      ["code", "unit", "setor", "supplier", "desc"].forEach((k) => (it[k] = f[k].value.trim())); it.setor = normSetor(it.setor);
+      ["code", "unit", "setor", "supplier", "desc", "link"].forEach((k) => (it[k] = f[k].value.trim())); it.setor = normSetor(it.setor);
+      if (it.supplier) { const ex = supByName(it.supplier); if (ex) it.supplier = ex.name; else await DB.put("suppliers", { id: DB.uid(), name: it.supplier, type: /^https?:|www\.|\.com/i.test(it.link || "") ? "Site / loja online" : "Loja / distribuidor" }); }
       it.min = num(f.min.value);
       await DB.put("items", it);
       if (bomModel) await DB.put("bom", { id: bomModel + "_" + it.id, model: bomModel, item: it.id, qty: num(f.bomQty.value) });
@@ -1540,8 +1805,9 @@
     exportCSV(coll) {
       let rows;
       if (coll === "machines") rows = [["Número", "Modelo", "Série", "Nº cliente", "Cliente", "Etapa", "Pedido", "Prazo cliente", "Início produção", "Estrutura prazo", "Estrutura entregue", "Elétrica prazo", "Elétrica entregue", "Testes", "Envio previsto", "Envio", "Instalação", "Instalada", "NF", "Obs"]].concat(machines().map((m) => [m.number, modelName(m.model), m.serial, clientCode(m.client), clientName(m.client), stepOf(m), fmtD(m.orderDate), fmtD(m.dueDate), fmtD(m.prodStart), fmtD(m.structDue), fmtD(m.structDone), fmtD(m.elecDue), fmtD(m.elecDone), fmtD(m.testDone), fmtD(m.shipDue), fmtD(m.shipDone), fmtD(m.installDate), fmtD(m.installDone), m.invoice, m.notes]));
-      else if (coll === "items") rows = [["ID", "Descrição", "Setor", "UN", "Aqui", "Com Rafael", "Total", "A chegar", "Mínimo", "Fornecedor", "Código"]].concat(DB.all("items").map((i) => [i.id, i.desc, i.setor, i.unit, i.stock, i.rafael, num(i.stock) + num(i.rafael), i.arriving, i.min, i.supplier, i.code]));
+      else if (coll === "items") rows = [["ID", "Descrição", "Setor", "UN", "Granifer Cnc", "Rafael", "Total", "A chegar", "Mínimo", "Fornecedor", "Código", "Link"]].concat(DB.all("items").map((i) => [i.id, i.desc, i.setor, i.unit, i.stock, i.rafael, num(i.stock) + num(i.rafael), i.arriving, i.min, i.supplier, i.code, i.link]));
       else if (coll === "bom") rows = [["Modelo", "ID", "Item", "Qtd por máquina"]].concat(DB.all("bom").map((b) => [modelName(b.model), b.item, itemDesc(b.item), b.qty]));
+      else if (coll === "suppliers") rows = [["Nome", "Tipo", "Contato", "Telefone", "WhatsApp", "E-mail", "Site", "CNPJ", "Cidade", "Prazo/pagamento", "Observações"]].concat(DB.all("suppliers").map((x) => [x.name, x.type, x.contact, x.phone, x.whatsapp, x.email, x.site, x.doc, x.city, x.terms, x.notes]));
       else if (coll === "purchases") rows = [["Nº", "Item", "Qtd", "Fornecedor", "Status", "Pedido em", "Previsão", "Recebido", "Valor unit."]].concat(DB.all("purchases").map((p) => [p.number, itemDesc(p.item), p.qty, p.supplier, p.status, fmtD(p.orderDate), fmtD(p.eta), fmtD(p.receivedDate), p.price]));
       else if (coll === "maint") rows = [["OS", "Data", "Máquina", "Nº cliente", "Cliente", "Tipo", "Status", "Garantia", "Problema", "Serviço", "Peças", "Técnico", "Horas", "Custo", "Próxima preventiva"]].concat(DB.all("maint").map((x) => { const m = DB.get("machines", x.machine) || {}; return [x.number, fmtD(x.date), m.number, clientCode(m.client), clientName(m.client), x.type, x.status, x.warranty ? "sim" : "", x.problem, x.service, x.parts, x.tech, x.hours, x.cost, fmtD(x.nextDate)]; }));
       else if (coll === "docs") rows = [["Título", "Tipo", "Modelo", "Versão", "Arquivos", "Clientes", "Máquinas"]].concat(DB.all("docs").map((d) => [d.title, d.type, d.model ? modelName(d.model) : "", d.version, (d.files || []).map((f) => f.name).join(" | "), (d.clients || []).map((c) => clientCode(c) + " " + clientName(c)).join(" | "), (d.machines || []).map((id) => (DB.get("machines", id) || {}).number).join(" | ")]));

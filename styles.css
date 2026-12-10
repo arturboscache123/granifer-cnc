@@ -170,3 +170,26 @@ fieldset .btn{margin:6px 0}
 .ok-msg{color:var(--ok);font-weight:600;margin-top:8px}
 .card.pend{border:2px solid #f59e0b;background:#fffbeb}
 .navcount{background:var(--bad);color:#fff;border-radius:99px;padding:0 7px;font-size:11px;margin-left:auto}
+/* ===== estoque ===== */
+table.stock td.desc{min-width:280px;max-width:460px}
+.iid{display:inline-block;font:600 11px ui-monospace,monospace;background:#eef2ff;color:#3730a3;border-radius:5px;padding:1px 6px;margin-right:4px}
+table.stock td.r{font-variant-numeric:tabular-nums}
+table.stock td.tot{font-weight:700;font-size:15px}
+table.stock tr.st-zero td.tot{color:var(--bad)}table.stock tr.st-baixo td.tot{color:var(--warn)}
+table.stock tr.st-zero td{background:#fff7f7}table.stock tr.st-baixo td{background:#fffbeb}
+.zerotxt{color:#c0c4cc}
+.kpi.on{outline:2px solid var(--pri);outline-offset:-1px}
+a.kpi{text-decoration:none}
+.kpis.small4{grid-template-columns:repeat(4,1fr)}.kpis.small4 .kpi b{font-size:22px}
+a.ico{text-decoration:none;font-size:15px;margin-left:4px}
+.filters .grow{flex:1}
+/* ===== fornecedores ===== */
+.supgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.supcard{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px;cursor:pointer;display:flex;flex-direction:column;gap:4px}
+.supcard:hover{box-shadow:0 4px 12px #0002}
+.suphead{display:flex;justify-content:space-between;gap:8px;align-items:flex-start;margin-bottom:4px}.suphead b{font-size:16px}
+.supfoot{display:flex;align-items:center;margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
+.ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.supinfo{display:grid;gap:6px;margin-bottom:10px}
+.badge.pur{background:#f3e8ff;color:#7e22ce}
+details.ck h3{font-size:13px;margin:10px 0 2px;color:var(--mute)}
