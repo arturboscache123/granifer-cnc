@@ -45,7 +45,7 @@ Menu **Processo / Status**: quadro com uma coluna por fase
 Cada cartão mostra: checklist da fase (ex.: 4/11), próxima tarefa, responsável, dias na fase, prazo e atraso.
 Também existe a visão **Lista**. Dentro da máquina aparece a linha do tempo das fases, o andamento geral em % e o botão para avançar a fase.
 
-## Material da estrutura (Rafael)
+## Material da Estrutura e mecânica (Rafael)
 Em **Modelos e listas → Slim/Master → Lista de material → Estrutura**, o Rafael pode:
 - **Colar lista do Excel** (colunas Descrição · Unidade · Quantidade por máquina), aplicando no Slim, no Master ou nos dois;
 - criar **Novo item de estrutura** (IDs S001, S002…), editar a quantidade e remover itens;

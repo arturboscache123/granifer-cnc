@@ -15,7 +15,7 @@
   const ROLES = {
     admin: { label: "Administrador", perms: ["*"] },
     compras: { label: "Compras / Planejamento", perms: ["maq.criar", "maq.editar", "maq.datas", "maq.estrutura", "maq.eletrica", "maq.instalacao", "compras", "estoque", "estoque.rafael", "baixa", "clientes", "ck.*", "bom.estrutura", "foto", "docs", "manut"] },
-    estrutura: { label: "Montagem da estrutura", perms: ["ck.material", "ck.estrutura", "maq.estrutura", "estoque.rafael", "bom.estrutura", "foto"] },
+    estrutura: { label: "Estrutura e mecânica", perms: ["ck.material", "ck.estrutura", "maq.estrutura", "estoque.rafael", "bom.estrutura", "foto"] },
     eletrica: { label: "Montagem elétrica", perms: ["ck.material", "ck.eletrica", "ck.testes", "maq.eletrica", "foto", "manut"] },
     instalador: { label: "Instalação", perms: ["ck.expedicao", "ck.instalacao", "maq.instalacao", "foto", "manut"] },
     leitura: { label: "Somente consulta", perms: [] },
@@ -627,7 +627,7 @@
       <p class="muted small">Cada modelo tem a própria lista de material (por máquina) e os próprios checklists. Itens “TODAS” da planilha foram colocados nos dois modelos.</p>`;
   }
   let modTab = "bom";
-  const canBomItem = (it) => isAdmin() || (can("bom.estrutura") && (it.setor || "") === "ESTRUTURA");
+  const canBomItem = (it) => isAdmin() || (can("bom.estrutura") && (it.setor || "") === "ESTRUTURA E MECÂNICA");
   function vModelo(el, id) {
     const m = DB.get("models", id); if (!m) return vModelos(el);
     const ed = isAdmin();
@@ -637,8 +637,8 @@
       const all = DB.all("bom").filter((b) => b.model === id).map((b) => ({ b, it: DB.get("items", b.item) || { desc: b.item, unit: "" } }));
       const bom = all.filter((x) => !setorF || (x.it.setor || "") === setorF).sort((a, b) => (a.it.setor || "").localeCompare(b.it.setor || "") || a.it.desc.localeCompare(b.it.desc));
       const inBom = new Set(all.map((x) => x.b.item));
-      const addable = DB.all("items").filter((i) => !inBom.has(i.id) && (ed || (i.setor || "") === "ESTRUTURA")).sort((a, b) => a.desc.localeCompare(b.desc));
-      const nEst = all.filter((x) => x.it.setor === "ESTRUTURA").length;
+      const addable = DB.all("items").filter((i) => !inBom.has(i.id) && (ed || (i.setor || "") === "ESTRUTURA E MECÂNICA")).sort((a, b) => a.desc.localeCompare(b.desc));
+      const nEst = all.filter((x) => x.it.setor === "ESTRUTURA E MECÂNICA").length;
       body = `${setorChips()}
         ${edS ? `<form class="filters" onsubmit="A.addBom(event,'${id}')"><select name="item" required>${addable.length ? addable.map((i) => opt(i.id, `${i.id} · ${i.desc}`)).join("") : opt("", "— nenhum item disponível; use “Novo item” —")}</select><input type="number" step="any" name="qty" placeholder="Qtd por máquina" required style="width:140px"><button class="btn primary">Adicionar item</button>
           <span class="grow"></span>
@@ -747,11 +747,13 @@
   // ---------------- setores (filtro) ----------------
   let setorF = "";
   function setorChips() {
-    const setores = [...new Set(DB.all("items").map((i) => i.setor).filter(Boolean).concat(["ESTRUTURA"]))].sort();
+    const setores = [...new Set(DB.all("items").map((i) => i.setor).filter(Boolean).concat(["ESTRUTURA E MECÂNICA"]))].sort();
     return `<div class="seg chips">${[["", "Todos"]].concat(setores.map((s) => [s, s.charAt(0) + s.slice(1).toLowerCase()])).map(([v, l]) => `<button class="${setorF === v ? "on" : ""}" onclick="A.setor('${esc(v)}')">${esc(l)}</button>`).join("")}</div>`;
   }
+  // estrutura e mecânica são um setor só
+  function normSetor(v) { v = (v || "").trim().toUpperCase(); return /^(ESTRUTURA|MEC[AÂ]NICA|ESTRUTURA E MEC[AÂ]NICA|ESTRUTURA\/MEC[AÂ]NICA)$/.test(v) ? "ESTRUTURA E MECÂNICA" : v; }
   function nextItemId(setor) {
-    const pre = { "ELÉTRICA": "E", "MECÂNICA": "M", "ESTRUTURA": "S", "PNEUMÁTICA": "P" }[setor] || "X";
+    const pre = { "ELÉTRICA": "E", "MECÂNICA": "M", "ESTRUTURA E MECÂNICA": "S", "PNEUMÁTICA": "P" }[setor] || "X";
     let n = 0;
     DB.all("items").forEach((i) => { const mm = new RegExp("^" + pre + "(\\d+)$").exec(i.id); if (mm) n = Math.max(n, +mm[1]); });
     return pre + String(n + 1).padStart(3, "0");
@@ -1092,20 +1094,20 @@
       const ph = DB.get("photos", id); await DB.delPhotoBlob(ph.path); await DB.del("photos", id);
       await DB.log("Foto excluída", ph.machine); closeModal(); route();
     },
-    newBomItem(model) { A.editItem("", { setor: isAdmin() ? "ELÉTRICA" : "ESTRUTURA", bomModel: model, ...(isAdmin() && setorF ? { setor: setorF } : {}) }); setTimeout(() => { const f = $('#modal [name="id"]'); const s = $('#modal [name="setor"]'); if (f && s) s.onchange = () => (f.value = nextItemId(s.value.trim().toUpperCase())); }, 0); },
+    newBomItem(model) { A.editItem("", { setor: isAdmin() ? "ELÉTRICA" : "ESTRUTURA E MECÂNICA", bomModel: model, ...(isAdmin() && setorF ? { setor: setorF } : {}) }); setTimeout(() => { const f = $('#modal [name="id"]'); const s = $('#modal [name="setor"]'); if (f && s) s.onchange = () => (f.value = nextItemId(normSetor(s.value))); }, 0); },
     pasteBom(model) {
       const ms = DB.all("models");
       modal(`<form onsubmit="A.savePaste(event,'${model}')"><h2>Colar lista do Excel</h2>
         <p class="muted small">No Excel, selecione as colunas <b>Descrição · Unidade · Quantidade por máquina</b> (e, se quiser, <b>Código</b>) e cole abaixo. Uma linha por item. Itens com a mesma descrição de um já cadastrado são reaproveitados.</p>
         <textarea name="txt" rows="10" placeholder="TUBO METALON 100X50 CHAPA 3MM&#9;BARRA&#9;4&#10;GUIA LINEAR 25MM EIXO X&#9;M&#9;6"></textarea>
-        <div class="fgrid"><label>Setor dos itens<input name="setor" value="${isAdmin() && setorF ? esc(setorF) : "ESTRUTURA"}" list="setores2" ${isAdmin() ? "" : "readonly"}></label>
+        <div class="fgrid"><label>Setor dos itens<input name="setor" value="${isAdmin() && setorF ? esc(setorF) : "ESTRUTURA E MECÂNICA"}" list="setores2" ${isAdmin() ? "" : "readonly"}></label>
         <label>Aplicar nos modelos<div>${ms.map((x) => `<label class="row-check"><input type="checkbox" name="mod" value="${x.id}" ${x.id === model ? "checked" : ""}> ${esc(x.name)}</label>`).join(" ")}</div></label></div>
-        <datalist id="setores2"><option value="ESTRUTURA"><option value="ELÉTRICA"><option value="MECÂNICA"><option value="PNEUMÁTICA"></datalist>
+        <datalist id="setores2"><option value="ESTRUTURA E MECÂNICA"><option value="ELÉTRICA"><option value="PNEUMÁTICA"></datalist>
         <div class="row-actions"><span class="grow"></span><button type="button" class="btn" onclick="A.close()">Cancelar</button><button class="btn primary">Importar</button></div></form>`);
     },
     async savePaste(e, model) {
       e.preventDefault(); const f = e.target;
-      const setor = f.setor.value.trim().toUpperCase() || "ESTRUTURA";
+      const setor = normSetor(f.setor.value) || "ESTRUTURA E MECÂNICA";
       const mods = $$('#modal [name="mod"]:checked').map((x) => x.value);
       if (!mods.length) return alert("Escolha pelo menos um modelo.");
       const lines = f.txt.value.split(/\r?\n/).map((l) => l.split(/\t|;/).map((c) => c.trim())).filter((c) => c[0]);
@@ -1127,17 +1129,17 @@
       const items = [], boms = [];
       for (const d of STRUCT_SUGGEST) {
         let it = DB.all("items").find((i) => i.desc === d);
-        if (!it) { it = { id: nextItemId("ESTRUTURA"), desc: d, unit: "UN", setor: "ESTRUTURA", code: "", stock: 0, rafael: 0, arriving: 0, min: 0, supplier: "" }; DB.data.items[it.id] = it; items.push(it); }
+        if (!it) { it = { id: nextItemId("ESTRUTURA E MECÂNICA"), desc: d, unit: "UN", setor: "ESTRUTURA E MECÂNICA", code: "", stock: 0, rafael: 0, arriving: 0, min: 0, supplier: "" }; DB.data.items[it.id] = it; items.push(it); }
         boms.push({ id: model + "_" + it.id, model, item: it.id, qty: 0 });
       }
       await DB.putMany("items", items); await DB.putMany("bom", boms);
-      setorF = "ESTRUTURA"; toast("Lista base inserida — preencha as quantidades"); route();
+      setorF = "ESTRUTURA E MECÂNICA"; toast("Lista base inserida — preencha as quantidades"); route();
     },
     async doLogin(e) {
       e.preventDefault(); const f = e.target;
       try {
         const u = await DB.login(f.login.value, f.pass.value);
-        setorF = u.role === "estrutura" ? "ESTRUTURA" : "";
+        setorF = u.role === "estrutura" ? "ESTRUTURA E MECÂNICA" : "";
         if (f.keep.checked && DB.mode === "local") localStorage.setItem("rbi_uid", u.id);
         location.hash = "#/painel"; route();
       } catch (err) { $("#login-err").textContent = err.message; $("#login-err").className = /recebido|aguardando/i.test(err.message) ? "ok-msg" : "err"; }
@@ -1427,14 +1429,14 @@
         <label>Estoque mínimo<input type="number" step="any" name="min" value="${esc(it.min || 0)}"></label></div>
         <label>Descrição<input name="desc" value="${esc(it.desc || "")}" required></label>
         ${preset && preset.bomModel ? `<label>Quantidade por máquina (${esc(modelName(preset.bomModel))})<input type="number" step="any" name="bomQty" value="1"></label>` : ""}
-        <datalist id="setores"><option value="ELÉTRICA"><option value="MECÂNICA"><option value="ESTRUTURA"><option value="PNEUMÁTICA"></datalist>
+        <datalist id="setores"><option value="ELÉTRICA"><option value="ESTRUTURA E MECÂNICA"><option value="PNEUMÁTICA"></datalist>
         <div class="row-actions">${id && isAdmin() ? `<button type="button" class="btn danger" onclick="A.delItem('${esc(id)}')">Excluir</button>` : ""}<span class="grow"></span><button type="button" class="btn" onclick="A.close()">Cancelar</button><button class="btn primary">Salvar</button></div></form>`);
     },
     async saveItem(e, id, bomModel) {
       e.preventDefault(); const f = e.target;
       const it = id ? { ...DB.get("items", id) } : { id: f.id.value.trim().toUpperCase(), stock: 0, rafael: 0, arriving: 0 };
       if (!id && DB.get("items", it.id)) return alert("Já existe item com esse ID.");
-      ["code", "unit", "setor", "supplier", "desc"].forEach((k) => (it[k] = f[k].value.trim()));
+      ["code", "unit", "setor", "supplier", "desc"].forEach((k) => (it[k] = f[k].value.trim())); it.setor = normSetor(it.setor);
       it.min = num(f.min.value);
       await DB.put("items", it);
       if (bomModel) await DB.put("bom", { id: bomModel + "_" + it.id, model: bomModel, item: it.id, qty: num(f.bomQty.value) });
