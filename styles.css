@@ -195,3 +195,4 @@ a.ico{text-decoration:none;font-size:15px;margin-left:4px}
 details.ck h3{font-size:13px;margin:10px 0 2px;color:var(--mute)}
 .agtabs{margin:0 0 12px}.agtabs .navcount{margin-left:4px}
 .ev.per{border-left-style:dashed}
+.newver{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;background:#111827;color:#fff;padding:10px 14px;border-radius:12px;box-shadow:0 8px 24px #0004;z-index:999;display:flex;gap:10px;align-items:center}

@@ -642,8 +642,18 @@
     let pos = DB.all("purchases").sort((a, b) => (b.number || "").localeCompare(a.number || ""));
     if (poFilter === "abertos") pos = pos.filter((p) => p.status === "A pedir" || p.status === "Pedido");
     else if (poFilter !== "todos") pos = pos.filter((p) => p.status === poFilter);
+    const allNeeds = computeNeeds(plan.mode).filter((r) => r.buy > 0), allPO = DB.all("purchases");
+    const nOpen = Object.values(counts).reduce((a, b) => a + b, 0);
+    const kp = { comprar: allNeeds.length, apedir: allPO.filter((p) => p.status === "A pedir").length, caminho: allPO.filter((p) => p.status === "Pedido").length, atras: allPO.filter((p) => p.status === "Pedido" && p.eta && p.eta < today()).length };
     el.innerHTML = `
       <div class="page-head"><h1>Lista de compras</h1><div><button class="btn" onclick="A.exportNeeds()">Exportar CSV</button> <button class="btn primary" onclick="A.newPO()">+ Pedido de compra</button></div></div>
+      <div class="kpis">
+        <div class="kpi ${kp.comprar ? "warn" : ""}"><b>${kp.comprar}</b><span>itens para comprar</span></div>
+        <a class="kpi ${kp.apedir ? "warn" : ""}" href="javascript:A.poF('A pedir')"><b>${kp.apedir}</b><span>pedidos a fazer</span></a>
+        <a class="kpi" href="javascript:A.poF('Pedido')"><b>${kp.caminho}</b><span>pedidos a caminho</span></a>
+        <a class="kpi ${kp.atras ? "bad" : ""}" href="javascript:A.poF('Pedido')"><b>${kp.atras}</b><span>pedidos atrasados</span></a>
+      </div>
+      ${plan.mode === "open" && !nOpen ? `<div class="hint">Nenhuma máquina em aberto, então a lista sai vazia. Cadastre as máquinas (em <a href="#/clientes">Clientes → + Novo cliente</a>, com o pedido, ou em <a href="#/maquinas">Máquinas</a>) ou marque <b>Simular quantidade</b> para ver o que comprar para X máquinas.</div>` : ""}
       <div class="card">
         <div class="plan">
           <label class="row-check"><input type="radio" name="pm" ${plan.mode === "open" ? "checked" : ""} onchange="A.plan('mode','open')"> Calcular pelas <b>máquinas cadastradas em aberto</b> (${activeModels().map((md) => `${counts[md.id] || 0} ${esc(md.name)}`).join(" + ") || "0"})</label>
@@ -659,7 +669,7 @@
         <tbody>${rows.map((r) => `<tr class="${r.buy > 0 ? "buy" : ""}"><td>${r.buy > 0 ? `<input type="checkbox" class="nsel" value="${esc(r.it.id)}" data-q="${r.buy}">` : ""}</td><td>${esc(r.it.id)}</td><td>${esc(r.it.desc)}${r.belowMin ? " " + badge("abaixo do mínimo", "warn") : ""}</td><td>${esc(r.it.unit)}</td><td class="r">${r.need}</td><td class="r">${r.here}</td><td class="r">${r.raf}</td><td class="r">${r.arr}</td><td class="r">${r.po}</td><td class="r"><b>${r.buy}</b></td><td>${supCell(r.it.supplier)}</td></tr>`).join("") || `<tr><td colspan="11" class="muted">Nada para comprar.</td></tr>`}</tbody></table></div>
       </div>
       <div class="card">
-        <div class="page-head"><h2>Pedidos de compra</h2><select onchange="A.poF(this.value)">${[["abertos", "Abertos"], ["A pedir", "A pedir"], ["Pedido", "Pedido / a caminho"], ["Recebido", "Recebidos"], ["Cancelado", "Cancelados"], ["todos", "Todos"]].map(([v, l]) => opt(v, l, poFilter)).join("")}</select></div>
+        <div class="page-head"><h2>Pedidos de compra</h2><select style="width:auto" onchange="A.poF(this.value)">${[["abertos", "Abertos"], ["A pedir", "A pedir"], ["Pedido", "Pedido / a caminho"], ["Recebido", "Recebidos"], ["Cancelado", "Cancelados"], ["todos", "Todos"]].map(([v, l]) => opt(v, l, poFilter)).join("")}</select></div>
         <div class="tbl-wrap"><table><thead><tr><th>Nº</th><th>Item</th><th class="r">Qtd</th><th>Fornecedor</th><th>Status</th><th>Pedido em</th><th>Previsão</th><th>Recebido</th><th></th></tr></thead>
         <tbody>${pos.map((p) => `<tr class="${p.status !== "Recebido" && p.eta && p.eta < today() && p.status === "Pedido" ? "late" : ""}"><td>${esc(p.number)}</td><td>${esc(itemDesc(p.item))}</td><td class="r">${p.qty}</td><td onclick="event.stopPropagation()">${supCell(p.supplier)}</td><td>${badge(p.status, { "A pedir": "warn", Pedido: "info", Recebido: "ok", Cancelado: "mute" }[p.status])}</td><td>${fmtD(p.orderDate)}</td><td>${fmtD(p.eta)}</td><td>${fmtD(p.receivedDate)}</td>
           <td class="nowrap">${p.status === "A pedir" ? `<button class="btn sm" onclick="A.poStatus('${p.id}','Pedido')">Marcar pedido</button>` : ""}${p.status === "Pedido" ? `<button class="btn sm primary" onclick="A.poReceive('${p.id}')">Receber</button>` : ""} <button class="btn sm ghost" onclick="A.editPO('${p.id}')">Editar</button></td></tr>`).join("") || `<tr><td colspan="9" class="muted">Nenhum pedido.</td></tr>`}</tbody></table></div>
@@ -1849,6 +1859,18 @@
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
   // atualização automática no modo compartilhado
   setInterval(async () => { if (DB.mode === "supabase" && DB.user && $("#modal").classList.contains("hidden") && !document.activeElement.matches("input,textarea,select")) { await DB.reload(); route(); } }, 60000);
+
+  // aviso de versão nova do site
+  let siteVer = null;
+  async function checkVer() {
+    try {
+      const v = (await (await fetch("version.txt?t=" + Date.now(), { cache: "no-store" })).text()).trim();
+      if (!/^\d+$/.test(v)) return;
+      if (siteVer === null) siteVer = v;
+      else if (v !== siteVer && !$("#newver")) document.body.insertAdjacentHTML("beforeend", `<div id="newver" class="newver">Saiu uma atualização do site. <button class="btn sm primary" onclick="location.reload()">Atualizar agora</button></div>`);
+    } catch (e) {}
+  }
+  checkVer(); setInterval(checkVer, 120000);
 
   DB.init().then(route).catch((e) => { $("#app").innerHTML = `<div class="card err">Erro ao iniciar: ${esc(e.message)}</div>`; });
 })();
