@@ -29,16 +29,15 @@ No modo local os dados ficam **só naquele navegador**.
 
 > Se o repositório for público, qualquer pessoa vê o código (não os dados, que ficam no Supabase).
 
-## 3) Dados compartilhados (Rafael e Victor no celular deles) — Supabase grátis
-1. Crie uma conta em https://supabase.com → **New project**.
-2. **SQL Editor → New query**, cole o conteúdo de `supabase.sql` e clique **Run**.
-3. **Authentication → Users → Add user**: crie o seu e-mail com senha (marque *Auto confirm*).
-   Depois crie o do Rafael e o do Victor.
-4. **Project Settings → API**: copie *Project URL* e a chave *anon public* para o `config.js`.
-5. Envie o `config.js` atualizado para o GitHub.
-6. Entre no site com **o seu e-mail primeiro** (o primeiro a entrar vira administrador e a planilha é carregada).
-7. Em **Usuários**, cadastre o Rafael (perfil *Montagem da estrutura*) e o Victor (perfil *Compras / Planejamento*) com os mesmos e-mails do passo 3.
-8. Se já usou o modo local: no modo local vá em **Backup → Baixar backup** e, já no Supabase, **Restaurar backup**.
+## 3) Dados compartilhados (Supabase) — já configurado
+O `config.js` já aponta para o projeto **rbi-cnc**. No Supabase:
+1. **SQL Editor → New query**: cole o `supabase.sql` inteiro e clique **Run** (pode rodar de novo sempre que atualizar).
+2. **Authentication → Sign In / Providers**: **ligue** "Allow new users to sign up" e **desligue** "Confirm email" → **Save**.
+3. Abra o site e entre (ou clique em "Criar conta") **primeiro com o seu e-mail**: o primeiro vira administrador.
+4. Rafael e Victor clicam em **"Criar conta"** na tela de login. Eles ficam **aguardando aprovação** e não veem nada.
+5. Você vai em **Usuários → Aguardando aprovação**, escolhe o perfil e clica **Aprovar**.
+
+Segurança: o banco só deixa ler e gravar quem foi aprovado; só o administrador muda usuários.
 
 ## Processo / Status (onde está cada máquina)
 Menu **Processo / Status**: quadro com uma coluna por fase

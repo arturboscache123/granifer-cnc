@@ -19,6 +19,7 @@
     eletrica: { label: "Montagem elétrica", perms: ["ck.material", "ck.eletrica", "ck.testes", "maq.eletrica", "foto", "manut"] },
     instalador: { label: "Instalação", perms: ["ck.expedicao", "ck.instalacao", "maq.instalacao", "foto", "manut"] },
     leitura: { label: "Somente consulta", perms: [] },
+    pendente: { label: "Aguardando aprovação", perms: [] },
   };
   function can(p) {
     const u = DB.user; if (!u) return false;
@@ -137,7 +138,7 @@
     { h: "documentos", label: "Documentos e projetos", icon: "🗂", show: () => true },
     { h: "manutencoes", label: "Manutenções", icon: "🔧", show: () => true },
     { h: "modelos", label: "Modelos e listas", icon: "◫", show: () => true },
-    { h: "usuarios", label: "Usuários", icon: "⚿", show: isAdmin },
+    { h: "usuarios", label: "Usuários", icon: "⚿", show: isAdmin, count: () => DB.all("users").filter((u) => u.role === "pendente").length },
     { h: "backup", label: "Backup", icon: "⇩", show: isAdmin },
   ];
   function route() {
@@ -169,7 +170,7 @@
           <button class="btn ghost sm" onclick="A.logout()">Sair</button>
         </div>
       </header>
-      <nav class="side">${NAV.filter((n) => n.show()).map((n) => `<a href="#/${n.h}" class="${active === n.h || (active === "maquina" && n.h === "maquinas") || (active === "modelo" && n.h === "modelos") || (active === "cliente" && n.h === "clientes") ? "on" : ""}" onclick="document.body.classList.remove('nav-open')"><span>${n.icon}</span>${n.label}</a>`).join("")}</nav>
+      <nav class="side">${NAV.filter((n) => n.show()).map((n) => `<a href="#/${n.h}" class="${active === n.h || (active === "maquina" && n.h === "maquinas") || (active === "modelo" && n.h === "modelos") || (active === "cliente" && n.h === "clientes") ? "on" : ""}" onclick="document.body.classList.remove('nav-open')"><span>${n.icon}</span>${n.label}${n.count && n.count() ? ` <b class="navcount">${n.count()}</b>` : ""}</a>`).join("")}</nav>
       <main id="main"></main>`;
   }
 
@@ -185,6 +186,7 @@
         <label class="row-check"><input type="checkbox" name="keep"> Manter conectado</label>
         <button class="btn primary">Entrar</button>
         <div id="login-err" class="err"></div>
+        ${sb ? `<button type="button" class="btn ghost" onclick="A.showSignup()">Não tem acesso? <b>Criar conta</b></button>` : ""}
         ${sb ? "" : `<div class="hint"><b>Modo local (teste).</b> Usuários iniciais:<br>admin / admin123 · rafael / rafael123 · victor / victor123<br>Troque as senhas depois do primeiro acesso.</div>`}
       </form></div>`;
   }
@@ -672,8 +674,12 @@
   // USUÁRIOS
   // ======================================================
   function vUsuarios(el) {
-    const us = DB.all("users").sort((a, b) => a.name.localeCompare(b.name));
+    const us = DB.all("users").filter((u) => u.role !== "pendente").sort((a, b) => a.name.localeCompare(b.name));
+    const pend = DB.all("users").filter((u) => u.role === "pendente").sort((a, b) => (a.requestedAt || "").localeCompare(b.requestedAt || ""));
     el.innerHTML = `<div class="page-head"><h1>Usuários e acessos</h1><button class="btn primary" onclick="A.editUser('')">+ Novo usuário</button></div>
+      ${pend.length ? `<div class="card pend"><h2>⏳ Aguardando aprovação (${pend.length})</h2><div class="tbl-wrap"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Pediu em</th><th>Liberar como</th><th></th></tr></thead><tbody>${pend.map((u) => `<tr><td><b>${esc(u.name)}</b></td><td>${esc(u.login)}</td><td>${fmtDT(u.requestedAt)}</td>
+        <td><select id="role_${u.id}">${Object.entries(ROLES).filter(([k]) => k !== "pendente").map(([k, r]) => opt(k, r.label, /rafael/i.test(u.name + u.login) ? "estrutura" : /victor|vitor/i.test(u.name + u.login) ? "compras" : "leitura")).join("")}</select></td>
+        <td class="nowrap"><button class="btn sm primary" onclick="A.approve('${u.id}')">Aprovar</button> <button class="btn sm danger" onclick="A.delUser('${u.id}')">Recusar</button></td></tr>`).join("")}</tbody></table></div></div>` : ""}
       <div class="card"><div class="tbl-wrap"><table><thead><tr><th>Nome</th><th>${DB.mode === "supabase" ? "E-mail" : "Login"}</th><th>Perfil</th><th>Ativo</th></tr></thead><tbody>${us.map((u) => `<tr onclick="A.editUser('${u.id}')"><td>${esc(u.name)}</td><td>${esc(u.login)}</td><td>${esc((ROLES[u.role] || {}).label || u.role)}</td><td>${u.active !== false ? "sim" : "não"}</td></tr>`).join("")}</tbody></table></div></div>
       <div class="card"><h2>O que cada perfil pode fazer</h2><ul class="list">
         <li><b>Administrador</b> — tudo: modelos, listas de material, checklists, usuários, backup.</li>
@@ -682,7 +688,7 @@
         <li><b>Montagem elétrica</b> — checklists de elétrica e testes; datas de elétrica/testes.</li>
         <li><b>Instalação</b> — checklists de saída e instalação; agenda e conclusão da instalação.</li>
         <li><b>Somente consulta</b> — vê tudo, não altera.</li></ul>
-        ${DB.mode === "supabase" ? `<p class="hint">Modo compartilhado: além de cadastrar aqui, crie o mesmo e-mail em Supabase → Authentication → Users → “Add user” (com a senha inicial).</p>` : ""}</div>`;
+        ${DB.mode === "supabase" ? `<p class="hint">Novas pessoas se cadastram em <b>“Criar conta”</b> na tela de login e aparecem aqui em “Aguardando aprovação”. Você também pode cadastrar o e-mail antes aqui, com o perfil — quando a pessoa criar a conta com esse e-mail, já entra liberada.</p>` : ""}</div>`;
   }
 
   // ======================================================
@@ -1134,7 +1140,29 @@
         setorF = u.role === "estrutura" ? "ESTRUTURA" : "";
         if (f.keep.checked && DB.mode === "local") localStorage.setItem("rbi_uid", u.id);
         location.hash = "#/painel"; route();
-      } catch (err) { $("#login-err").textContent = err.message; }
+      } catch (err) { $("#login-err").textContent = err.message; $("#login-err").className = /recebido|aguardando/i.test(err.message) ? "ok-msg" : "err"; }
+    },
+    showSignup() {
+      $("#app").innerHTML = `<div class="login-wrap"><form class="card login" onsubmit="A.doSignup(event)">
+        <h1>Criar conta</h1>
+        <p class="muted">Depois do cadastro, o administrador libera o seu acesso e define o que você pode fazer.</p>
+        <label>Seu nome<input name="name" required></label>
+        <label>E-mail<input name="email" type="email" autocomplete="username" required></label>
+        <label>Senha (mínimo 6)<input name="p1" type="password" minlength="6" autocomplete="new-password" required></label>
+        <label>Repita a senha<input name="p2" type="password" minlength="6" autocomplete="new-password" required></label>
+        <button class="btn primary">Cadastrar</button>
+        <button type="button" class="btn ghost" onclick="route()">← Voltar para entrar</button>
+        <div id="login-err" class="err"></div></form></div>`;
+    },
+    async doSignup(e) {
+      e.preventDefault(); const f = e.target, out = $("#login-err");
+      if (f.p1.value !== f.p2.value) { out.textContent = "As senhas não conferem."; return; }
+      try {
+        const r = await DB.signUp(f.name.value.trim(), f.email.value, f.p1.value);
+        out.className = "ok-msg";
+        out.textContent = r === "confirmar" ? "Enviamos um e-mail de confirmação. Confirme e depois entre — o administrador ainda precisa liberar seu acesso." : "Pronto, você entrou.";
+        if (r === "ok") { location.hash = "#/painel"; route(); }
+      } catch (err) { out.className = /recebido|aguardando/i.test(err.message) ? "ok-msg" : "err"; out.textContent = err.message; f.querySelectorAll("input,button.primary").forEach((x) => (x.disabled = /recebido/i.test(err.message))); }
     },
     async logout() { await DB.logout(); location.hash = ""; route(); },
     async refresh() { await DB.reload(); route(); toast("Dados atualizados"); },
@@ -1468,7 +1496,7 @@
       const sb = DB.mode === "supabase";
       modal(`<form onsubmit="A.saveUser(event,'${id}')"><h2>${id ? "Editar usuário" : "Novo usuário"}</h2>
         <label>Nome<input name="name" value="${esc(u.name || "")}" required></label>
-        <label>${sb ? "E-mail (o mesmo cadastrado no Supabase)" : "Login"}<input name="login" value="${esc(u.login || "")}" required ${sb ? 'type="email"' : ""}></label>
+        <label>${sb ? "E-mail" : "Login"}<input name="login" value="${esc(u.login || "")}" required ${sb ? 'type="email"' : ""}></label>
         <label>Perfil<select name="role">${Object.entries(ROLES).map(([k, r]) => opt(k, r.label, u.role)).join("")}</select></label>
         ${sb ? "" : `<label>${id ? "Nova senha (deixe em branco para manter)" : "Senha"}<input name="pass" type="text" ${id ? "" : "required"} minlength="4"></label>`}
         <label class="row-check"><input type="checkbox" name="active" ${u.active !== false ? "checked" : ""}> Ativo</label>
@@ -1483,6 +1511,10 @@
       if (f.pass && f.pass.value) await DB.setPassword(u, f.pass.value); else await DB.put("users", u);
       if (id === DB.user.id) DB.user = u;
       closeModal(); toast("Usuário salvo"); route();
+    },
+    async approve(id) {
+      const u = { ...DB.get("users", id) }; u.role = $("#role_" + id).value; u.active = true; u.approvedBy = DB.user.name; u.approvedAt = new Date().toISOString();
+      await DB.put("users", u); toast(`${u.name} liberado como ${ROLES[u.role].label}`); route();
     },
     async delUser(id) { if (!confirm("Excluir usuário?")) return; await DB.del("users", id); closeModal(); route(); },
 
@@ -1506,7 +1538,7 @@
     },
     resetLocal() { if (confirm("Apagar TODOS os dados deste navegador e recarregar da planilha original?")) DB.resetLocal(); },
   });
-  window.$$ = $$; window.$ = $;
+  window.$$ = $$; window.$ = $; window.route = route;
 
   $("#modal").addEventListener("click", (e) => { if (e.target.id === "modal") closeModal(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });

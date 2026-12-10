@@ -167,3 +167,6 @@ table.lbl th,table.lbl td{border:1px solid #000;padding:6px;color:#000;backgroun
 a.file{white-space:nowrap}
 .badge.big{font-size:16px;padding:3px 12px}
 fieldset .btn{margin:6px 0}
+.ok-msg{color:var(--ok);font-weight:600;margin-top:8px}
+.card.pend{border:2px solid #f59e0b;background:#fffbeb}
+.navcount{background:var(--bad);color:#fff;border-radius:99px;padding:0 7px;font-size:11px;margin-left:auto}

@@ -108,21 +108,43 @@
       sessionStorage.setItem("rbi_uid", u.id);
       return u;
     },
-    async _afterSupabaseLogin(email) {
+    async _afterSupabaseLogin(email, meta) {
       await this.reload();
-      let u = this.all("users").find((x) => (x.login || "").toLowerCase() === email.toLowerCase());
-      if (!u && this.all("users").length === 0) {
-        // primeiro acesso: quem entra primeiro vira administrador
-        u = { id: uid(), name: email.split("@")[0], login: email, role: "admin", active: true };
-        this.user = u;
-        await this.put("users", u);
-        await this.seedIfEmpty();
+      email = email.toLowerCase();
+      let u = this.all("users").find((x) => (x.login || "").toLowerCase() === email);
+      if (!u) {
+        // ninguém cadastrado ainda? o primeiro a entrar vira administrador
+        const { data: vazio } = await this.sb.rpc("rbi_sem_usuarios");
+        if (vazio === true) {
+          u = { id: uid(), name: (meta && meta.name) || email.split("@")[0], login: email, role: "admin", active: true };
+          this.user = u;
+          await this.put("users", u);
+          await this.reload();
+          await this.seedIfEmpty();
+        } else {
+          // cadastro novo: fica aguardando aprovação do administrador
+          const p = { id: uid(), name: (meta && meta.name) || email.split("@")[0], login: email, role: "pendente", active: false, requestedAt: new Date().toISOString() };
+          this.user = p;
+          await this.put("users", p).catch(() => {});
+          this.user = null;
+          await this.sb.auth.signOut();
+          throw new Error("Cadastro recebido! Aguarde o administrador liberar o seu acesso.");
+        }
       }
-      if (!u || u.active === false) {
+      if (u.role === "pendente" || u.active === false) {
+        this.user = null;
         await this.sb.auth.signOut();
-        throw new Error("Seu e-mail ainda não foi liberado. Peça ao administrador para cadastrar você em Usuários.");
+        throw new Error(u.role === "pendente" ? "Seu cadastro ainda está aguardando aprovação do administrador." : "Seu acesso está desativado. Fale com o administrador.");
       }
       this.user = u;
+      if (!this.get("meta", "seed")) await this.seedIfEmpty();
+    },
+    async signUp(name, email, pass) {
+      const { data, error } = await this.sb.auth.signUp({ email: email.trim(), password: pass, options: { data: { name } } });
+      if (error) throw new Error(/registered|exists/i.test(error.message) ? "Este e-mail já tem cadastro. Use “Entrar”." : /signups? not allowed|disabled/i.test(error.message) ? "O cadastro pelo site está desligado no Supabase (Allow new users to sign up)." : error.message);
+      if (!data.session) return "confirmar";
+      await this._afterSupabaseLogin(data.user.email, { name });
+      return "ok";
     },
     async logout() {
       this.user = null;
