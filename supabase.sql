@@ -13,3 +13,14 @@ drop policy if exists "logados leem" on public.records;
 drop policy if exists "logados gravam" on public.records;
 create policy "logados leem" on public.records for select to authenticated using (true);
 create policy "logados gravam" on public.records for all to authenticated using (true) with check (true);
+
+-- ===== FOTOS (Storage) =====
+insert into storage.buckets (id, name, public) values ('fotos', 'fotos', false) on conflict (id) do nothing;
+drop policy if exists "fotos leitura" on storage.objects;
+drop policy if exists "fotos envio" on storage.objects;
+drop policy if exists "fotos troca" on storage.objects;
+drop policy if exists "fotos apagar" on storage.objects;
+create policy "fotos leitura" on storage.objects for select to authenticated using (bucket_id = 'fotos');
+create policy "fotos envio" on storage.objects for insert to authenticated with check (bucket_id = 'fotos');
+create policy "fotos troca" on storage.objects for update to authenticated using (bucket_id = 'fotos');
+create policy "fotos apagar" on storage.objects for delete to authenticated using (bucket_id = 'fotos');

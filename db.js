@@ -2,7 +2,7 @@
 (function () {
   const CFG = window.RBI_CONFIG || {};
   const LS_KEY = "rbi_db_v1";
-  const COLLS = ["meta", "users", "models", "items", "bom", "templates", "clients", "machines", "purchases", "moves", "log"];
+  const COLLS = ["meta", "users", "models", "items", "bom", "templates", "clients", "machines", "purchases", "moves", "log", "photos"];
 
   const DB = {
     mode: CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY ? "supabase" : "local",
@@ -165,7 +165,49 @@
       await this.put("meta", { id: "counters", machine: 0, client: 0, purchase: 0 });
     },
 
-    exportJSON() { return JSON.stringify({ app: "rbi", version: 1, exported: new Date().toISOString(), data: this.data }, null, 1); },
+    // ---------- fotos ----------
+    // local: IndexedDB do navegador · supabase: Storage, bucket "fotos" (privado)
+    _urls: {},
+    async putPhotoBlob(path, blob) {
+      if (this.mode === "supabase") {
+        const { error } = await this.sb.storage.from("fotos").upload(path, blob, { contentType: blob.type || "image/jpeg", upsert: true });
+        if (error) { alert("Erro ao enviar foto: " + error.message); throw error; }
+      } else await idbOp("readwrite", (st) => st.put(blob, path));
+    },
+    async photoURL(path) {
+      if (this._urls[path]) return this._urls[path];
+      let url = "";
+      if (this.mode === "supabase") {
+        const { data } = await this.sb.storage.from("fotos").createSignedUrl(path, 3600 * 6);
+        url = data ? data.signedUrl : "";
+      } else {
+        const blob = await idbOp("readonly", (st) => st.get(path));
+        url = blob ? URL.createObjectURL(blob) : "";
+      }
+      if (url) this._urls[path] = url;
+      return url;
+    },
+    async getPhotoBlob(path) {
+      if (this.mode === "supabase") { const { data } = await this.sb.storage.from("fotos").download(path); return data; }
+      return idbOp("readonly", (st) => st.get(path));
+    },
+    async delPhotoBlob(path) {
+      delete this._urls[path];
+      if (this.mode === "supabase") await this.sb.storage.from("fotos").remove([path]);
+      else await idbOp("readwrite", (st) => st.delete(path));
+    },
+
+    async exportJSON(withPhotos) {
+      const out = { app: "rbi", version: 2, exported: new Date().toISOString(), data: this.data };
+      if (withPhotos) {
+        out.photoData = {};
+        for (const ph of this.all("photos")) {
+          const b = await this.getPhotoBlob(ph.path).catch(() => null);
+          if (b) out.photoData[ph.path] = await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
+        }
+      }
+      return JSON.stringify(out);
+    },
     async importJSON(txt) {
       const j = JSON.parse(txt);
       if (!j.data) throw new Error("Arquivo inválido");
@@ -174,8 +216,12 @@
         const arr = Object.values(j.data[c] || {});
         if (arr.length) await this.putMany(c, arr);
       }
+      for (const [path, dataUrl] of Object.entries(j.photoData || {})) {
+        const blob = await (await fetch(dataUrl)).blob();
+        await this.putPhotoBlob(path, blob);
+      }
     },
-    async resetLocal() { localStorage.removeItem(LS_KEY); location.reload(); },
+    async resetLocal() { localStorage.removeItem(LS_KEY); indexedDB.deleteDatabase("rbi_fotos"); location.reload(); },
   };
 
   const DEFAULT_CHECKLISTS = {
@@ -247,6 +293,20 @@
   };
   DB.DEFAULT_CHECKLISTS = DEFAULT_CHECKLISTS;
 
+  function idb() {
+    return new Promise((res, rej) => {
+      const r = indexedDB.open("rbi_fotos", 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("f");
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+  }
+  async function idbOp(mode, fn) {
+    const db = await idb();
+    return new Promise((res, rej) => {
+      const tx = db.transaction("f", mode); const req = fn(tx.objectStore("f"));
+      tx.oncomplete = () => res(req && req.result); tx.onerror = () => rej(tx.error);
+    });
+  }
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
   async function hash(s) {
     const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("rbi::" + s));

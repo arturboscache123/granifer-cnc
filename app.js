@@ -14,10 +14,10 @@
   // ---------------- papéis e permissões ----------------
   const ROLES = {
     admin: { label: "Administrador", perms: ["*"] },
-    compras: { label: "Compras / Planejamento", perms: ["maq.criar", "maq.editar", "maq.datas", "maq.estrutura", "maq.eletrica", "maq.instalacao", "compras", "estoque", "estoque.rafael", "baixa", "clientes", "ck.*"] },
-    estrutura: { label: "Montagem da estrutura", perms: ["ck.material", "ck.estrutura", "maq.estrutura", "estoque.rafael"] },
-    eletrica: { label: "Montagem elétrica", perms: ["ck.material", "ck.eletrica", "ck.testes", "maq.eletrica"] },
-    instalador: { label: "Instalação", perms: ["ck.expedicao", "ck.instalacao", "maq.instalacao"] },
+    compras: { label: "Compras / Planejamento", perms: ["maq.criar", "maq.editar", "maq.datas", "maq.estrutura", "maq.eletrica", "maq.instalacao", "compras", "estoque", "estoque.rafael", "baixa", "clientes", "ck.*", "bom.estrutura", "foto"] },
+    estrutura: { label: "Montagem da estrutura", perms: ["ck.material", "ck.estrutura", "maq.estrutura", "estoque.rafael", "bom.estrutura", "foto"] },
+    eletrica: { label: "Montagem elétrica", perms: ["ck.material", "ck.eletrica", "ck.testes", "maq.eletrica", "foto"] },
+    instalador: { label: "Instalação", perms: ["ck.expedicao", "ck.instalacao", "maq.instalacao", "foto"] },
     leitura: { label: "Somente consulta", perms: [] },
   };
   function can(p) {
@@ -48,6 +48,36 @@
     if (m.structDone) return "Montagem elétrica";
     if (m.prodStart && m.prodStart <= today()) return "Montagem estrutura";
     return "Aguardando início";
+  }
+  // Fases do processo: quem faz, quando começa, prazo, quando termina, checklist
+  const PHASES = [
+    { step: "Aguardando início", ck: "material", who: "Victor", start: "orderDate", due: "prodStart", done: "prodStart", perm: "maq.datas", next: "Iniciar produção" },
+    { step: "Montagem estrutura", ck: "estrutura", who: "Rafael", start: "prodStart", due: "structDue", done: "structDone", perm: "maq.estrutura", next: "Estrutura entregue" },
+    { step: "Montagem elétrica", ck: "eletrica", who: "Elétrica", start: "structDone", due: "elecDue", done: "elecDone", perm: "maq.eletrica", next: "Elétrica entregue" },
+    { step: "Testes", ck: "testes", who: "Elétrica", start: "elecDone", due: "", done: "testDone", perm: "maq.eletrica", next: "Testes aprovados" },
+    { step: "Pronta p/ envio", ck: "expedicao", who: "Victor", start: "testDone", due: "shipDue", done: "shipDone", perm: "maq.datas", next: "Máquina enviada" },
+    { step: "Em transporte", ck: "", who: "Victor", start: "shipDone", due: "", done: "installDate", perm: "maq.instalacao", next: "Agendar instalação" },
+    { step: "Instalação agendada", ck: "instalacao", who: "Instalador", start: "shipDone", due: "installDate", done: "installDone", perm: "maq.instalacao", next: "Máquina instalada" },
+    { step: "Instalada", ck: "", who: "", start: "installDone", due: "", done: "", perm: "", next: "" },
+  ];
+  function phaseInfo(m) {
+    const step = stepOf(m), si = STEPS.indexOf(step), ph = PHASES[si] || PHASES[0];
+    const arr = ph.ck ? checksFor(m, ph.ck) : [];
+    const ok = arr.filter((c) => c.ok).length;
+    const frac = arr.length ? ok / arr.length : 0;
+    const nextItem = (arr.find((c) => !c.ok) || {}).t || "";
+    const startD = m[ph.start] || m.orderDate || "";
+    const days = startD && startD <= today() ? daysBetween(startD, today()) : 0;
+    const dueD = ph.due ? m[ph.due] : "";
+    const left = dueD ? daysBetween(today(), dueD) : null;
+    const pct = step === "Instalada" ? 100 : Math.round(((si + frac) / (STEPS.length - 1)) * 100);
+    return { step, si, ph, arr, ok, frac, nextItem, startD, days, dueD, left, pct };
+  }
+  function dueText(pi) {
+    if (pi.left == null) return "";
+    if (pi.left < 0) return badge(`${-pi.left} dia(s) de atraso`, "bad");
+    if (pi.left === 0) return badge("vence hoje", "warn");
+    return badge(`faltam ${pi.left} dia(s)`, pi.left <= 3 ? "warn" : "info");
   }
   function lateFlags(m) {
     const t = today(), f = [];
@@ -98,6 +128,7 @@
   // ---------------- roteamento ----------------
   const NAV = [
     { h: "painel", label: "Painel", icon: "◧", show: () => true },
+    { h: "processo", label: "Processo / Status", icon: "➜", show: () => true },
     { h: "maquinas", label: "Máquinas", icon: "⚙", show: () => true },
     { h: "agenda", label: "Agenda", icon: "▦", show: () => true },
     { h: "compras", label: "Compras", icon: "🛒", show: () => can("compras") },
@@ -113,7 +144,7 @@
     const p = page || "painel";
     renderShell(p);
     const main = $("#main");
-    const views = { painel: vPainel, maquinas: vMaquinas, maquina: vMaquina, agenda: vAgenda, compras: vCompras, estoque: vEstoque, clientes: vClientes, modelos: vModelos, modelo: vModelo, usuarios: vUsuarios, backup: vBackup, etiqueta: vEtiqueta };
+    const views = { processo: vProcesso, painel: vPainel, maquinas: vMaquinas, maquina: vMaquina, agenda: vAgenda, compras: vCompras, estoque: vEstoque, clientes: vClientes, modelos: vModelos, modelo: vModelo, usuarios: vUsuarios, backup: vBackup, etiqueta: vEtiqueta };
     const nav = NAV.find((n) => n.h === p);
     if (nav && !nav.show()) { main.innerHTML = `<div class="card">Sem permissão para esta área.</div>`; return; }
     const y = window.scrollY, key = p + "/" + (id || "");
@@ -186,14 +217,14 @@
     el.innerHTML = `
       <div class="page-head"><h1>Olá, ${esc(DB.user.name)}</h1><div class="muted">${new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "long", year: "numeric" })}</div></div>
       <div class="kpis">
-        <a class="kpi" href="#/maquinas"><b>${open.length}</b><span>máquinas em andamento</span></a>
+        <a class="kpi" href="#/processo"><b>${open.length}</b><span>máquinas em andamento — ver processo</span></a>
         <a class="kpi ${late.length ? "bad" : ""}" href="#/maquinas?f=atraso"><b>${late.length}</b><span>com atraso</span></a>
         <a class="kpi" href="#/agenda"><b>${installs.length}</b><span>instalações nos próximos 14 dias</span></a>
         ${can("compras") ? `<a class="kpi ${need.length ? "warn" : ""}" href="#/compras"><b>${need.length}</b><span>itens para comprar</span></a>
         <a class="kpi" href="#/compras"><b>${pend.length}</b><span>pedidos de compra abertos</span></a>` : ""}
       </div>
       ${mine}
-      <div class="card"><h2>Andamento por etapa</h2>
+      <div class="card"><h2><a href="#/processo">Andamento por etapa ➜</a></h2>
         <div class="pipeline">${byStep.map((b) => `<div class="pipe ${b.n ? "has" : ""}"><b>${b.n}</b><span>${b.s}</span></div>`).join("")}</div>
         <div class="muted small">Modelos: ${activeModels().map((md) => `${modelBadge(md.id)} ${ms.filter((m) => m.model === md.id && !m.installDone).length} em andamento`).join(" &nbsp; ")}</div>
       </div>
@@ -306,12 +337,14 @@
   function vMaquina(el, id) {
     const m = DB.get("machines", id);
     if (!m) { el.innerHTML = `<div class="card">Máquina não encontrada. <a href="#/maquinas">Voltar</a></div>`; return; }
-    const tabs = [["dados", "Dados e prazos"], ["material", "Lista de material"], ["checklists", "Checklists"], ["historico", "Histórico"]];
+    const nPh = DB.all("photos").filter((x) => x.machine === m.id).length;
+    const tabs = [["dados", "Dados e prazos"], ["material", "Lista de material"], ["checklists", "Checklists"], ["fotos", `Fotos (${nPh})`], ["historico", "Histórico"]];
     const step = stepOf(m), si = STEPS.indexOf(step);
     let body = "";
     if (mTab === "dados") body = machineForm(m);
     if (mTab === "material") body = machineMaterial(m);
     if (mTab === "checklists") body = machineChecklists(m);
+    if (mTab === "fotos") body = machinePhotos(m);
     if (mTab === "historico") {
       const logs = DB.all("log").filter((l) => l.ref === m.id).sort((a, b) => b.at.localeCompare(a.at));
       body = logs.length ? `<ul class="list">${logs.map((l) => `<li><b>${fmtDT(l.at)}</b> · ${esc(l.user)} — ${esc(l.text)}</li>`).join("")}</ul>` : `<p class="muted">Sem registros.</p>`;
@@ -321,13 +354,41 @@
         <div class="muted">${clientCode(m.client) ? `<b>${esc(clientCode(m.client))}</b> · ` : ""}${esc(clientName(m.client))}${m.serial ? " · Série " + esc(m.serial) : ""}</div></div>
         <div><a class="btn" href="#/etiqueta/${m.id}">🖨 Etiqueta / romaneio</a></div></div>
       ${lateFlags(m).length ? `<div class="alert">${lateFlags(m).map(esc).join(" · ")}</div>` : ""}
-      <div class="steps">${STEPS.map((s, i) => `<div class="${i < si ? "done" : i === si ? "cur" : ""}">${s}</div>`).join("")}</div>
+      ${processBox(m)}
       <div class="tabs">${tabs.map(([k, l]) => `<button class="${mTab === k ? "on" : ""}" onclick="A.mtab('${k}')">${l}</button>`).join("")}</div>
       <div class="card">${body}</div>`;
+    hydratePhotos();
+  }
+
+  // Caixa "onde está a máquina" + linha do tempo das fases
+  function processBox(m) {
+    const pi = phaseInfo(m);
+    if (m.cancelled) return `<div class="alert">Máquina cancelada</div>`;
+    const canAdv = pi.ph.perm && can(pi.ph.perm) && pi.step !== "Instalada";
+    const tl = PHASES.map((ph, i) => {
+      const cls = i < pi.si ? "done" : i === pi.si ? "cur" : "";
+      const arr = ph.ck ? checksFor(m, ph.ck) : [], ok = arr.filter((c) => c.ok).length;
+      let sub = "";
+      if (i < pi.si) sub = ph.done && m[ph.done] ? "✔ " + fmtD(m[ph.done]) : "✔";
+      else if (i === pi.si) sub = arr.length ? `${ok}/${arr.length} itens` : "agora";
+      else sub = ph.due && m[ph.due] ? "prev. " + fmtD(m[ph.due]) : "";
+      return `<div class="${cls}" title="${esc(ph.who ? "Responsável: " + ph.who : "")}"><b>${ph.step}</b><small>${sub}</small>${i === pi.si && arr.length ? `<span class="bar"><i style="width:${Math.round(pi.frac * 100)}%"></i></span>` : ""}</div>`;
+    }).join("");
+    return `<div class="card proc">
+      <div class="proc-now">
+        <div><div class="muted small">FASE ATUAL</div><div class="proc-step">${esc(pi.step)}</div>
+          ${pi.ph.who ? `<div class="small">Responsável: <b>${esc(pi.ph.who)}</b>${pi.startD && pi.step !== "Aguardando início" ? ` · nesta fase há <b>${pi.days}</b> dia(s)` : ""}</div>` : ""}</div>
+        <div>${pi.arr.length ? `<div class="muted small">CHECKLIST DA FASE</div><div><span class="prog big"><i style="width:${Math.round(pi.frac * 100)}%"></i></span> <b>${pi.ok}/${pi.arr.length}</b></div>${pi.nextItem ? `<div class="small">Próximo: <b>${esc(pi.nextItem)}</b></div>` : `<div class="small ok-t">Checklist completo</div>`}` : ""}</div>
+        <div>${pi.dueD ? `<div class="muted small">PRAZO DA FASE</div><div><b>${fmtD(pi.dueD)}</b> ${dueText(pi)}</div>` : ""}${m.dueDate && pi.step !== "Instalada" ? `<div class="small">Prazo do cliente: <b>${fmtD(m.dueDate)}</b></div>` : ""}</div>
+        <div class="proc-pct"><div class="muted small">ANDAMENTO GERAL</div><div class="pct">${pi.pct}%</div>
+          ${canAdv ? `<button class="btn primary sm" onclick="A.advance('${m.id}')">${esc(pi.ph.next)} ➜</button>` : ""}</div>
+      </div>
+      <div class="timeline">${tl}</div>
+    </div>`;
   }
 
   function machineMaterial(m) {
-    const bom = DB.all("bom").filter((b) => b.model === m.model);
+    const bom = DB.all("bom").filter((b) => b.model === m.model).filter((b) => !setorF || ((DB.get("items", b.item) || {}).setor || "") === setorF);
     const rows = bom.map((b) => {
       const it = DB.get("items", b.item) || { desc: b.item, unit: "", stock: 0, rafael: 0 };
       const have = num(it.stock) + num(it.rafael);
@@ -342,6 +403,7 @@
         <button class="btn" onclick="A.exportMachineBom('${m.id}')">Exportar CSV</button>
         <button class="btn" onclick="window.print()">Imprimir</button>
       </div>
+      ${setorChips()}
       <p class="muted small">Lista do modelo ${esc(modelName(m.model))}. "Baixar material" desconta do estoque (primeiro daqui, depois do que está com o Rafael) e tira a máquina do cálculo de compras.</p>
       <div class="tbl-wrap"><table><thead><tr><th>ID</th><th>Item</th><th>Setor</th><th class="r">Qtd/máq.</th><th>UN</th><th class="r">Tenho (aqui + Rafael)</th><th>Situação</th></tr></thead>
       <tbody>${rows.map((r) => `<tr><td>${esc(r.b.item)}</td><td>${esc(r.it.desc)}</td><td>${esc(r.it.setor || "")}</td><td class="r">${r.b.qty}</td><td>${esc(r.it.unit)}</td><td class="r">${r.have}</td><td>${m.materialOut ? badge("baixado", "mute") : r.ok ? badge("TEM", "ok") : badge("FALTA " + (num(r.b.qty) - r.have), "bad")}</td></tr>`).join("")}</tbody></table></div>`;
@@ -354,6 +416,7 @@
         <summary><b>${s.label}</b> <span class="muted">(${s.who})</span> <span class="grow"></span> <span class="ckp">${ckProgress(m, s.key)}</span></summary>
         <ul>${arr.map((c, i) => `<li class="${c.ok ? "ok" : ""}"><label><input type="checkbox" ${c.ok ? "checked" : ""} ${edit ? "" : "disabled"} onchange="A.check('${m.id}','${s.key}',${i},this.checked,this)"> ${esc(c.t)}</label><small class="muted">${c.ok ? esc(c.by || "") + " " + fmtDT(c.at) : ""}</small></li>`).join("")}</ul>
         <label class="small">Observações da etapa<textarea rows="2" ${edit ? "" : "disabled"} onchange="A.checkNote('${m.id}','${s.key}',this.value)">${esc((m.checkNotes || {})[s.key] || "")}</textarea></label>
+        ${photoStrip(m, s.key, edit && can("foto"))}
       </details>`;
     }).join("");
   }
@@ -449,6 +512,7 @@
     machines().filter((m) => !m.cancelled && !m.materialOut && !m.installDone).forEach((m) => (counts[m.model] = (counts[m.model] || 0) + 1));
     let rows = computeNeeds(plan.mode);
     if (plan.onlyBuy) rows = rows.filter((r) => r.buy > 0);
+    if (setorF) rows = rows.filter((r) => (r.it.setor || "") === setorF);
     if (plan.q) rows = rows.filter((r) => (r.it.desc + " " + r.it.id + " " + (r.it.supplier || "")).toLowerCase().includes(plan.q.toLowerCase()));
     let pos = DB.all("purchases").sort((a, b) => (b.number || "").localeCompare(a.number || ""));
     if (poFilter === "abertos") pos = pos.filter((p) => p.status === "A pedir" || p.status === "Pedido");
@@ -462,6 +526,7 @@
           ${activeModels().map((md) => `<label class="inline-num">${esc(md.name)} <input type="number" min="0" value="${num(plan.sim[md.id])}" onchange="A.planSim('${md.id}',this.value)" ${plan.mode === "sim" ? "" : "disabled"}></label>`).join("")}
         </div>
         <p class="muted small">COMPRAR = necessário − tenho aqui − com o Rafael − a chegar − pedidos já abertos. Itens abaixo do estoque mínimo também aparecem.</p>
+        ${setorChips()}
         <div class="filters"><input placeholder="Buscar item ou fornecedor…" value="${esc(plan.q)}" oninput="A.plan('q',this.value,true)">
           <label class="row-check"><input type="checkbox" ${plan.onlyBuy ? "checked" : ""} onchange="A.plan('onlyBuy',this.checked)"> Só o que falta comprar</label>
           <span class="grow"></span><button class="btn" onclick="A.genPOs()">Gerar pedidos dos marcados</button></div>
@@ -550,17 +615,27 @@
       <p class="muted small">Cada modelo tem a própria lista de material (por máquina) e os próprios checklists. Itens “TODAS” da planilha foram colocados nos dois modelos.</p>`;
   }
   let modTab = "bom";
+  const canBomItem = (it) => isAdmin() || (can("bom.estrutura") && (it.setor || "") === "ESTRUTURA");
   function vModelo(el, id) {
     const m = DB.get("models", id); if (!m) return vModelos(el);
     const ed = isAdmin();
+    const edS = ed || can("bom.estrutura");
     let body = "";
     if (modTab === "bom") {
-      const bom = DB.all("bom").filter((b) => b.model === id).map((b) => ({ b, it: DB.get("items", b.item) || { desc: b.item, unit: "" } })).sort((a, b) => (a.it.setor || "").localeCompare(b.it.setor || "") || a.it.desc.localeCompare(b.it.desc));
-      const inBom = new Set(bom.map((x) => x.b.item));
-      body = `${ed ? `<form class="filters" onsubmit="A.addBom(event,'${id}')"><select name="item" required>${DB.all("items").filter((i) => !inBom.has(i.id)).sort((a, b) => a.desc.localeCompare(b.desc)).map((i) => opt(i.id, `${i.id} · ${i.desc}`)).join("")}</select><input type="number" step="any" name="qty" placeholder="Qtd por máquina" required style="width:140px"><button class="btn primary">Adicionar item</button>
-        <span class="grow"></span><button type="button" class="btn" onclick="A.copyBom('${id}')">Copiar lista de outro modelo</button></form>` : ""}
-        <div class="row-actions"><span class="muted small">${bom.length} itens — quantidade por máquina</span><span class="grow"></span><button class="btn" onclick="A.exportBom('${id}')">Exportar CSV</button><button class="btn" onclick="window.print()">Imprimir</button></div>
-        <div class="tbl-wrap"><table><thead><tr><th>ID</th><th>Item</th><th>Setor</th><th>UN</th><th class="r">Qtd/máquina</th>${ed ? "<th></th>" : ""}</tr></thead><tbody>${bom.map(({ b, it }) => `<tr><td>${esc(b.item)}</td><td>${esc(it.desc)}</td><td>${esc(it.setor || "")}</td><td>${esc(it.unit)}</td><td class="r">${ed ? `<input class="num" type="number" step="any" value="${b.qty}" onchange="A.bomQty('${b.id}',this.value)">` : b.qty}</td>${ed ? `<td><button class="btn sm ghost" onclick="A.delBom('${b.id}')">remover</button></td>` : ""}</tr>`).join("")}</tbody></table></div>`;
+      const all = DB.all("bom").filter((b) => b.model === id).map((b) => ({ b, it: DB.get("items", b.item) || { desc: b.item, unit: "" } }));
+      const bom = all.filter((x) => !setorF || (x.it.setor || "") === setorF).sort((a, b) => (a.it.setor || "").localeCompare(b.it.setor || "") || a.it.desc.localeCompare(b.it.desc));
+      const inBom = new Set(all.map((x) => x.b.item));
+      const addable = DB.all("items").filter((i) => !inBom.has(i.id) && (ed || (i.setor || "") === "ESTRUTURA")).sort((a, b) => a.desc.localeCompare(b.desc));
+      const nEst = all.filter((x) => x.it.setor === "ESTRUTURA").length;
+      body = `${setorChips()}
+        ${edS ? `<form class="filters" onsubmit="A.addBom(event,'${id}')"><select name="item" required>${addable.length ? addable.map((i) => opt(i.id, `${i.id} · ${i.desc}`)).join("") : opt("", "— nenhum item disponível; use “Novo item” —")}</select><input type="number" step="any" name="qty" placeholder="Qtd por máquina" required style="width:140px"><button class="btn primary">Adicionar item</button>
+          <span class="grow"></span>
+          <button type="button" class="btn" onclick="A.newBomItem('${id}')">+ Novo item${ed ? "" : " de estrutura"}</button>
+          <button type="button" class="btn" onclick="A.pasteBom('${id}')">📋 Colar lista do Excel</button>
+          ${ed ? `<button type="button" class="btn" onclick="A.copyBom('${id}')">Copiar de outro modelo</button>` : ""}</form>` : ""}
+        ${edS && !nEst ? `<div class="hint">Este modelo ainda não tem <b>material da estrutura</b>. Use “Colar lista do Excel” com a lista do Rafael, ou <a href="javascript:A.suggestStruct('${id}')">inserir uma lista base sugerida</a> (só os nomes, com quantidade 0 para preencher).</div>` : ""}
+        <div class="row-actions"><span class="muted small">${bom.length} itens${setorF ? " de " + esc(setorF) : ""} — quantidade por máquina</span><span class="grow"></span><button class="btn" onclick="A.exportBom('${id}')">Exportar CSV</button><button class="btn" onclick="window.print()">Imprimir</button></div>
+        <div class="tbl-wrap"><table><thead><tr><th>ID</th><th>Item</th><th>Setor</th><th>UN</th><th class="r">Qtd/máquina</th>${edS ? "<th></th>" : ""}</tr></thead><tbody>${bom.map(({ b, it }) => { const e = canBomItem(it); return `<tr class="${!num(b.qty) ? "late" : ""}"><td>${esc(b.item)}</td><td>${esc(it.desc)}${!num(b.qty) ? " " + badge("preencher quantidade", "warn") : ""}</td><td>${esc(it.setor || "")}</td><td>${esc(it.unit)}</td><td class="r">${e ? `<input class="num" type="number" step="any" value="${b.qty}" onchange="A.bomQty('${b.id}',this.value)">` : b.qty}</td>${edS ? `<td class="nowrap">${e ? `<button class="btn sm ghost" onclick="A.editItem('${esc(it.id)}')">editar</button><button class="btn sm ghost" onclick="A.delBom('${b.id}')">remover</button>` : ""}</td>` : ""}</tr>`; }).join("")}</tbody></table></div>`;
     } else if (modTab === "check") {
       body = `<p class="muted small">Um item por linha. Alterações valem para máquinas NOVAS deste modelo (as já criadas mantêm o checklist delas).</p>` + STAGES.map((s) => {
         const t = DB.get("templates", id + "_" + s.key) || { items: [] };
@@ -606,7 +681,8 @@
   function vBackup(el) {
     el.innerHTML = `<div class="page-head"><h1>Backup e exportação</h1></div>
       <div class="card"><h2>Cópia de segurança</h2><p>Baixe um arquivo com todos os dados. Faça isso toda semana se estiver no modo local.</p>
-        <button class="btn primary" onclick="A.exportAll()">Baixar backup (.json)</button>
+        <button class="btn primary" onclick="A.exportAll(false)">Baixar backup (.json)</button>
+        <button class="btn" onclick="A.exportAll(true)">Baixar backup com fotos</button>
         <label class="btn">Restaurar backup<input type="file" accept=".json" hidden onchange="A.importAll(this.files[0])"></label></div>
       <div class="card"><h2>Exportar para Excel (CSV)</h2>
         <button class="btn" onclick="A.exportCSV('items')">Estoque</button> <button class="btn" onclick="A.exportCSV('machines')">Máquinas</button> <button class="btn" onclick="A.exportCSV('clients')">Clientes</button> <button class="btn" onclick="A.exportCSV('purchases')">Pedidos de compra</button> <button class="btn" onclick="A.exportCSV('bom')">Listas de material</button></div>
@@ -616,14 +692,194 @@
   }
 
   // ======================================================
+  // PROCESSO / STATUS (quadro por fase)
+  // ======================================================
+  let procView = "quadro", procModel = "";
+  function vProcesso(el) {
+    let list = machines().filter((m) => !m.cancelled);
+    if (procModel) list = list.filter((m) => m.model === procModel);
+    const infos = list.map((m) => ({ m, pi: phaseInfo(m) }));
+    const card = ({ m, pi }) => `<a class="pcard ${lateFlags(m).length ? "late" : ""}" href="#/maquina/${m.id}" style="border-left-color:${esc(modelColor(m.model))}">
+        <div class="pc-top"><b>${esc(m.number)}</b>${modelBadge(m.model)}</div>
+        <div class="small">${clientCode(m.client) ? `<b>${esc(clientCode(m.client))}</b> ` : ""}${esc(clientName(m.client))}</div>
+        ${pi.arr.length ? `<div class="small"><span class="prog"><i style="width:${Math.round(pi.frac * 100)}%"></i></span> ${pi.ok}/${pi.arr.length}</div>${pi.nextItem ? `<div class="small muted">Próximo: ${esc(pi.nextItem)}</div>` : ""}` : ""}
+        <div class="small">${pi.ph.who ? `👤 ${esc(pi.ph.who)} · ` : ""}${pi.step !== "Aguardando início" && pi.step !== "Instalada" ? `${pi.days} dia(s) na fase` : pi.step === "Instalada" ? "em " + fmtD(m.installDone) : m.prodStart ? "início " + fmtD(m.prodStart) : "sem data de início"}</div>
+        ${pi.dueD ? `<div class="small">Prazo: ${fmtD(pi.dueD)} ${dueText(pi)}</div>` : ""}
+        ${lateFlags(m).filter((f) => !f.startsWith("Estrutura") || pi.step === "Montagem estrutura").length ? `<div>${lateFlags(m).map((f) => badge(f, "bad")).join(" ")}</div>` : ""}
+      </a>`;
+    let body;
+    if (procView === "quadro") {
+      body = `<div class="kanban">${STEPS.map((s) => {
+        let col = infos.filter((x) => x.pi.step === s);
+        if (s === "Instalada") col = col.sort((a, b) => (b.m.installDone || "").localeCompare(a.m.installDone || "")).slice(0, 6);
+        else col = col.sort((a, b) => (a.pi.dueD || "9").localeCompare(b.pi.dueD || "9"));
+        const total = infos.filter((x) => x.pi.step === s).length;
+        return `<div class="kcol"><div class="khead"><b>${s}</b><span>${total}</span></div>${col.map(card).join("") || `<div class="muted small kempty">—</div>`}${s === "Instalada" && total > 6 ? `<div class="muted small">+${total - 6} anteriores</div>` : ""}</div>`;
+      }).join("")}</div>`;
+    } else {
+      const rows = infos.filter((x) => x.pi.step !== "Instalada").sort((a, b) => b.pi.si - a.pi.si || (a.pi.dueD || "9").localeCompare(b.pi.dueD || "9"));
+      body = `<div class="card"><div class="tbl-wrap"><table><thead><tr><th>Máquina</th><th>Cliente</th><th>Fase atual</th><th>Checklist da fase</th><th>Próxima tarefa</th><th>Responsável</th><th class="r">Dias na fase</th><th>Prazo da fase</th><th>Andamento</th></tr></thead><tbody>
+        ${rows.map(({ m, pi }) => `<tr onclick="location.hash='#/maquina/${m.id}'"><td><b>${esc(m.number)}</b> ${modelBadge(m.model)}</td><td>${esc(clientName(m.client))}</td><td>${stepBadge(m)}</td><td>${pi.arr.length ? ckProgress(m, pi.ph.ck) : "—"}</td><td>${esc(pi.nextItem)}</td><td>${esc(pi.ph.who)}</td><td class="r">${pi.step === "Aguardando início" ? "" : pi.days}</td><td>${pi.dueD ? fmtD(pi.dueD) + " " + dueText(pi) : ""}</td><td><span class="prog"><i style="width:${pi.pct}%"></i></span> ${pi.pct}%</td></tr>`).join("") || `<tr><td colspan="9" class="muted">Nenhuma máquina em andamento.</td></tr>`}
+        </tbody></table></div></div>`;
+    }
+    el.innerHTML = `<div class="page-head"><div><h1>Processo — onde está cada máquina</h1><div class="muted small">A fase muda sozinha conforme as datas e os checklists são preenchidos.</div></div>
+      <div class="filters"><select onchange="A.procF('model',this.value)">${opt("", "Todos os modelos", procModel)}${DB.all("models").map((x) => opt(x.id, x.name, procModel)).join("")}</select>
+      <div class="seg"><button class="${procView === "quadro" ? "on" : ""}" onclick="A.procF('view','quadro')">Quadro</button><button class="${procView === "lista" ? "on" : ""}" onclick="A.procF('view','lista')">Lista</button></div></div></div>
+      ${body}`;
+  }
+
+  // ---------------- setores (filtro) ----------------
+  let setorF = "";
+  function setorChips() {
+    const setores = [...new Set(DB.all("items").map((i) => i.setor).filter(Boolean).concat(["ESTRUTURA"]))].sort();
+    return `<div class="seg chips">${[["", "Todos"]].concat(setores.map((s) => [s, s.charAt(0) + s.slice(1).toLowerCase()])).map(([v, l]) => `<button class="${setorF === v ? "on" : ""}" onclick="A.setor('${esc(v)}')">${esc(l)}</button>`).join("")}</div>`;
+  }
+  function nextItemId(setor) {
+    const pre = { "ELÉTRICA": "E", "MECÂNICA": "M", "ESTRUTURA": "S", "PNEUMÁTICA": "P" }[setor] || "X";
+    let n = 0;
+    DB.all("items").forEach((i) => { const mm = new RegExp("^" + pre + "(\\d+)$").exec(i.id); if (mm) n = Math.max(n, +mm[1]); });
+    return pre + String(n + 1).padStart(3, "0");
+  }
+  const STRUCT_SUGGEST = [
+    "TUBO / PERFIL DA BASE (BARRA 6 M)", "CHAPA DE AÇO DO PÓRTICO", "CHAPA DAS LATERAIS DO PÓRTICO", "CHAPA DO CARRO DO EIXO Z",
+    "GUIA LINEAR EIXO X", "PATINS (CARRO) GUIA EIXO X", "GUIA LINEAR EIXO Y", "PATINS (CARRO) GUIA EIXO Y", "GUIA LINEAR EIXO Z", "PATINS (CARRO) GUIA EIXO Z",
+    "CREMALHEIRA EIXO X", "CREMALHEIRA EIXO Y", "PINHÃO", "FUSO DE ESFERAS EIXO Z", "CASTANHA DO FUSO Z", "MANCAL DO FUSO Z", "ACOPLAMENTO MOTOR / FUSO",
+    "SUPORTE DO MOTOR / REDUTOR", "SUPORTE DO SPINDLE / MOTOR", "PÉS NIVELADORES", "PARAFUSOS, PORCAS E ARRUELAS (KIT)", "TINTA / PRIMER",
+  ];
+
+  // ---------------- fotos ----------------
+  const PHOTO_STAGES = [{ key: "geral", label: "Geral" }].concat(STAGES);
+  function photoStrip(m, stage, canAdd) {
+    const ps = DB.all("photos").filter((x) => x.machine === m.id && x.stage === stage).sort((a, b) => a.at.localeCompare(b.at));
+    if (!ps.length && !canAdd) return "";
+    return `<div class="photos">${ps.map((ph) => `<button class="thumb" onclick="A.viewPhoto('${ph.id}')"><img data-photo="${esc(ph.path)}" alt=""></button>`).join("")}
+      ${canAdd ? `<label class="thumb add" title="Adicionar foto">📷<span>Foto</span><input type="file" accept="image/*" multiple hidden onchange="A.addPhotos('${m.id}','${stage}',this.files)"></label>` : ""}</div>`;
+  }
+  function machinePhotos(m) {
+    const ps = DB.all("photos").filter((x) => x.machine === m.id);
+    return `<p class="muted small">Fotos ficam guardadas por etapa. No celular, o botão 📷 abre a câmera ou a galeria. As fotos são reduzidas automaticamente para economizar espaço.</p>` +
+      PHOTO_STAGES.map((s) => {
+        const n = ps.filter((x) => x.stage === s.key).length;
+        const ok = can("foto") && (s.key === "geral" || can("ck." + s.key));
+        if (!n && !ok) return "";
+        return `<div class="ph-sec"><h3>${esc(s.label)} <span class="muted">(${n})</span></h3>${photoStrip(m, s.key, ok)}</div>`;
+      }).join("");
+  }
+  async function hydratePhotos() {
+    for (const img of $$("img[data-photo]")) {
+      if (img.src) continue;
+      const u = await DB.photoURL(img.dataset.photo).catch(() => "");
+      if (u) img.src = u; else img.alt = "foto indisponível";
+    }
+  }
+  async function compressImage(file) {
+    try {
+      const img = await createImageBitmap(file, { imageOrientation: "from-image" });
+      const max = 1600, sc = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement("canvas"); c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      return await new Promise((r) => c.toBlob(r, "image/jpeg", 0.8));
+    } catch (e) { return file; }
+  }
+
+  // ======================================================
   // AÇÕES
   // ======================================================
   const A = (window.A = {
     close: closeModal,
+    procF(k, v) { if (k === "view") procView = v; else procModel = v; route(); },
+    setor(v) { setorF = v; route(); },
+    async advance(id) {
+      const m = DB.get("machines", id), pi = phaseInfo(m), ph = pi.ph;
+      if (pi.arr.length && pi.ok < pi.arr.length && !confirm(`O checklist desta fase ainda tem ${pi.arr.length - pi.ok} item(ns) em aberto. Avançar mesmo assim?`)) return;
+      let d = today();
+      if (ph.done === "installDate") { d = prompt("Data da instalação (dd/mm/aaaa):", fmtD(addDays(today(), 3))); if (!d) return; const [dd, mm, yy] = d.split("/"); d = `${yy}-${mm.padStart(2, "0")}-${dd.padStart(2, "0")}`; }
+      else if (!confirm(`Confirmar: "${ph.next}" em ${fmtD(d)}?`)) return;
+      m[ph.done] = d; await DB.put("machines", m);
+      await DB.log(`${ph.next}: ${fmtD(d)} (fase ${stepOf(m)})`, id);
+      toast("Fase atualizada: " + stepOf(m)); route();
+    },
+    async addPhotos(mid, stage, files) {
+      if (!files || !files.length) return;
+      const m = DB.get("machines", mid);
+      toast(`Enviando ${files.length} foto(s)…`);
+      for (const f of files) {
+        const blob = await compressImage(f);
+        const id = DB.uid(), path = `${mid}/${stage}/${id}.jpg`;
+        await DB.putPhotoBlob(path, blob);
+        await DB.put("photos", { id, machine: mid, stage, path, caption: "", at: new Date().toISOString(), by: DB.user.name });
+      }
+      // marca automaticamente o item "Fotos…" do checklist da etapa
+      if (stage !== "geral") {
+        m.checks = m.checks || {};
+        if (!m.checks[stage]) m.checks[stage] = checksFor(m, stage).map((c) => ({ ...c }));
+        const it = m.checks[stage].find((c) => !c.ok && /^fotos?\b/i.test(c.t));
+        if (it) { it.ok = true; it.by = DB.user.name; it.at = new Date().toISOString(); await DB.put("machines", m); }
+      }
+      await DB.log(`${files.length} foto(s) adicionada(s) — ${(PHOTO_STAGES.find((s) => s.key === stage) || {}).label || stage}`, mid);
+      toast("Foto(s) salva(s)"); route();
+    },
+    async viewPhoto(id) {
+      const ph = DB.get("photos", id), url = await DB.photoURL(ph.path);
+      const mine = ph.by === DB.user.name || isAdmin();
+      modal(`<div class="ph-view"><img src="${esc(url)}" alt="">
+        <div class="row-actions"><input placeholder="Legenda" value="${esc(ph.caption || "")}" onchange="A.photoCaption('${id}',this.value)" ${mine ? "" : "disabled"} style="max-width:420px">
+        <span class="muted small">${esc(ph.by)} · ${fmtDT(ph.at)} · ${esc((PHOTO_STAGES.find((s) => s.key === ph.stage) || {}).label || "")}</span><span class="grow"></span>
+        <a class="btn" href="${esc(url)}" download="${esc(ph.id)}.jpg" target="_blank">Baixar</a>
+        ${mine ? `<button class="btn danger" onclick="A.delPhoto('${id}')">Excluir</button>` : ""}<button class="btn" onclick="A.close()">Fechar</button></div></div>`);
+    },
+    async photoCaption(id, v) { const ph = DB.get("photos", id); ph.caption = v; await DB.put("photos", ph); toast("Legenda salva"); },
+    async delPhoto(id) {
+      if (!confirm("Excluir esta foto?")) return;
+      const ph = DB.get("photos", id); await DB.delPhotoBlob(ph.path); await DB.del("photos", id);
+      await DB.log("Foto excluída", ph.machine); closeModal(); route();
+    },
+    newBomItem(model) { A.editItem("", { setor: isAdmin() ? "ELÉTRICA" : "ESTRUTURA", bomModel: model, ...(isAdmin() && setorF ? { setor: setorF } : {}) }); setTimeout(() => { const f = $('#modal [name="id"]'); const s = $('#modal [name="setor"]'); if (f && s) s.onchange = () => (f.value = nextItemId(s.value.trim().toUpperCase())); }, 0); },
+    pasteBom(model) {
+      const ms = DB.all("models");
+      modal(`<form onsubmit="A.savePaste(event,'${model}')"><h2>Colar lista do Excel</h2>
+        <p class="muted small">No Excel, selecione as colunas <b>Descrição · Unidade · Quantidade por máquina</b> (e, se quiser, <b>Código</b>) e cole abaixo. Uma linha por item. Itens com a mesma descrição de um já cadastrado são reaproveitados.</p>
+        <textarea name="txt" rows="10" placeholder="TUBO METALON 100X50 CHAPA 3MM&#9;BARRA&#9;4&#10;GUIA LINEAR 25MM EIXO X&#9;M&#9;6"></textarea>
+        <div class="fgrid"><label>Setor dos itens<input name="setor" value="${isAdmin() && setorF ? esc(setorF) : "ESTRUTURA"}" list="setores2" ${isAdmin() ? "" : "readonly"}></label>
+        <label>Aplicar nos modelos<div>${ms.map((x) => `<label class="row-check"><input type="checkbox" name="mod" value="${x.id}" ${x.id === model ? "checked" : ""}> ${esc(x.name)}</label>`).join(" ")}</div></label></div>
+        <datalist id="setores2"><option value="ESTRUTURA"><option value="ELÉTRICA"><option value="MECÂNICA"><option value="PNEUMÁTICA"></datalist>
+        <div class="row-actions"><span class="grow"></span><button type="button" class="btn" onclick="A.close()">Cancelar</button><button class="btn primary">Importar</button></div></form>`);
+    },
+    async savePaste(e, model) {
+      e.preventDefault(); const f = e.target;
+      const setor = f.setor.value.trim().toUpperCase() || "ESTRUTURA";
+      const mods = $$('#modal [name="mod"]:checked').map((x) => x.value);
+      if (!mods.length) return alert("Escolha pelo menos um modelo.");
+      const lines = f.txt.value.split(/\r?\n/).map((l) => l.split(/\t|;/).map((c) => c.trim())).filter((c) => c[0]);
+      if (!lines.length) return alert("Cole pelo menos uma linha.");
+      const items = [], boms = []; let created = 0;
+      for (const c of lines) {
+        let desc = c[0], unit = c[1] || "UN", qty = num(c[2]), code = c[3] || "";
+        if (!isNaN(parseFloat(String(c[0]).replace(",", "."))) && c.length >= 2 && isNaN(parseFloat(String(c[1]).replace(",", ".")))) { qty = num(c[0]); desc = c[1]; unit = c[2] || "UN"; } // formato Qtd | Descrição | UN
+        desc = desc.toUpperCase();
+        let it = DB.all("items").concat(items).find((i) => i.desc.trim().toUpperCase() === desc);
+        if (!it) { it = { id: nextItemId(setor), desc, unit, setor, code, stock: 0, rafael: 0, arriving: 0, min: 0, supplier: "" }; DB.data.items[it.id] = it; items.push(it); created++; }
+        mods.forEach((md) => boms.push({ id: md + "_" + it.id, model: md, item: it.id, qty }));
+      }
+      await DB.putMany("items", items); await DB.putMany("bom", boms);
+      closeModal(); toast(`${lines.length} itens importados (${created} novos)`); setorF = setor; route();
+    },
+    async suggestStruct(model) {
+      if (!confirm("Inserir a lista base sugerida de estrutura (só nomes, quantidade 0) neste modelo? Depois é só ajustar os nomes e preencher as quantidades.")) return;
+      const items = [], boms = [];
+      for (const d of STRUCT_SUGGEST) {
+        let it = DB.all("items").find((i) => i.desc === d);
+        if (!it) { it = { id: nextItemId("ESTRUTURA"), desc: d, unit: "UN", setor: "ESTRUTURA", code: "", stock: 0, rafael: 0, arriving: 0, min: 0, supplier: "" }; DB.data.items[it.id] = it; items.push(it); }
+        boms.push({ id: model + "_" + it.id, model, item: it.id, qty: 0 });
+      }
+      await DB.putMany("items", items); await DB.putMany("bom", boms);
+      setorF = "ESTRUTURA"; toast("Lista base inserida — preencha as quantidades"); route();
+    },
     async doLogin(e) {
       e.preventDefault(); const f = e.target;
       try {
         const u = await DB.login(f.login.value, f.pass.value);
+        setorF = u.role === "estrutura" ? "ESTRUTURA" : "";
         if (f.keep.checked && DB.mode === "local") localStorage.setItem("rbi_uid", u.id);
         location.hash = "#/painel"; route();
       } catch (err) { $("#login-err").textContent = err.message; }
@@ -677,6 +933,7 @@
     },
     async delMachine(id) {
       if (!confirm("Excluir esta máquina definitivamente? (Se quiser só parar, marque como Cancelada)")) return;
+      for (const ph of DB.all("photos").filter((x) => x.machine === id)) { await DB.delPhotoBlob(ph.path); await DB.del("photos", ph.id); }
       await DB.del("machines", id); location.hash = "#/maquinas";
     },
     async check(id, stage, i, ok, box) {
@@ -877,26 +1134,31 @@
       if (t === "rafuse") { it.rafael = num(it.rafael) - q; add("rafael", -q, r || "Consumido pelo Rafael"); }
       await DB.put("items", it); await DB.putMany("moves", mv); closeModal(); toast("Movimentação registrada"); route();
     },
-    editItem(id) {
-      const it = id ? DB.get("items", id) : { id: "", unit: "UN", setor: "ELÉTRICA" };
-      modal(`<form onsubmit="A.saveItem(event,'${esc(id)}')"><h2>${id ? "Editar item" : "Novo item"}</h2><div class="fgrid">
+    editItem(id, preset) {
+      const it = id ? DB.get("items", id) : { id: nextItemId((preset && preset.setor) || "ELÉTRICA"), unit: "UN", setor: "ELÉTRICA", ...(preset || {}) };
+      if (id && !can("estoque") && !canBomItem(it)) return;
+      const lockSetor = !isAdmin() && !can("estoque");
+      modal(`<form onsubmit="A.saveItem(event,'${esc(id)}','${esc((preset && preset.bomModel) || "")}')"><h2>${id ? "Editar item" : "Novo item"}</h2><div class="fgrid">
         <label>ID<input name="id" value="${esc(it.id)}" ${id ? "disabled" : "required"} placeholder="ex.: E100 ou M010"></label>
         <label>Código fabricante<input name="code" value="${esc(it.code || "")}"></label>
         <label>Unidade<input name="unit" value="${esc(it.unit || "UN")}"></label>
-        <label>Setor<input name="setor" value="${esc(it.setor || "")}" list="setores"></label>
+        <label>Setor<input name="setor" value="${esc(it.setor || "")}" list="setores" ${lockSetor ? "readonly" : ""}></label>
         <label>Fornecedor<input name="supplier" value="${esc(it.supplier || "")}"></label>
         <label>Estoque mínimo<input type="number" step="any" name="min" value="${esc(it.min || 0)}"></label></div>
         <label>Descrição<input name="desc" value="${esc(it.desc || "")}" required></label>
+        ${preset && preset.bomModel ? `<label>Quantidade por máquina (${esc(modelName(preset.bomModel))})<input type="number" step="any" name="bomQty" value="1"></label>` : ""}
         <datalist id="setores"><option value="ELÉTRICA"><option value="MECÂNICA"><option value="ESTRUTURA"><option value="PNEUMÁTICA"></datalist>
         <div class="row-actions">${id && isAdmin() ? `<button type="button" class="btn danger" onclick="A.delItem('${esc(id)}')">Excluir</button>` : ""}<span class="grow"></span><button type="button" class="btn" onclick="A.close()">Cancelar</button><button class="btn primary">Salvar</button></div></form>`);
     },
-    async saveItem(e, id) {
+    async saveItem(e, id, bomModel) {
       e.preventDefault(); const f = e.target;
       const it = id ? { ...DB.get("items", id) } : { id: f.id.value.trim().toUpperCase(), stock: 0, rafael: 0, arriving: 0 };
       if (!id && DB.get("items", it.id)) return alert("Já existe item com esse ID.");
       ["code", "unit", "setor", "supplier", "desc"].forEach((k) => (it[k] = f[k].value.trim()));
       it.min = num(f.min.value);
-      await DB.put("items", it); closeModal(); route();
+      await DB.put("items", it);
+      if (bomModel) await DB.put("bom", { id: bomModel + "_" + it.id, model: bomModel, item: it.id, qty: num(f.bomQty.value) });
+      closeModal(); route();
     },
     async delItem(id) {
       if (DB.all("bom").some((b) => b.item === id)) return alert("Item está em lista de material de algum modelo. Remova de lá primeiro.");
@@ -973,7 +1235,7 @@
     async delUser(id) { if (!confirm("Excluir usuário?")) return; await DB.del("users", id); closeModal(); route(); },
 
     // backup
-    exportAll() { downloadFile(`backup_rbi_${today()}.json`, DB.exportJSON(), "application/json"); },
+    async exportAll(withPhotos) { toast("Gerando backup…"); downloadFile(`backup_rbi_${today()}${withPhotos ? "_com_fotos" : ""}.json`, await DB.exportJSON(withPhotos), "application/json"); },
     async importAll(file) {
       if (!file) return;
       if (!confirm("Restaurar este backup? Os registros com o mesmo ID serão substituídos.")) return;

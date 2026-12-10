@@ -40,6 +40,25 @@ No modo local os dados ficam **só naquele navegador**.
 7. Em **Usuários**, cadastre o Rafael (perfil *Montagem da estrutura*) e o Victor (perfil *Compras / Planejamento*) com os mesmos e-mails do passo 3.
 8. Se já usou o modo local: no modo local vá em **Backup → Baixar backup** e, já no Supabase, **Restaurar backup**.
 
+## Processo / Status (onde está cada máquina)
+Menu **Processo / Status**: quadro com uma coluna por fase
+(Aguardando início → Montagem estrutura → Montagem elétrica → Testes → Pronta p/ envio → Em transporte → Instalação agendada → Instalada).
+Cada cartão mostra: checklist da fase (ex.: 4/11), próxima tarefa, responsável, dias na fase, prazo e atraso.
+Também existe a visão **Lista**. Dentro da máquina aparece a linha do tempo das fases, o andamento geral em % e o botão para avançar a fase.
+
+## Material da estrutura (Rafael)
+Em **Modelos e listas → Slim/Master → Lista de material → Estrutura**, o Rafael pode:
+- **Colar lista do Excel** (colunas Descrição · Unidade · Quantidade por máquina), aplicando no Slim, no Master ou nos dois;
+- criar **Novo item de estrutura** (IDs S001, S002…), editar a quantidade e remover itens;
+- inserir uma lista base sugerida (só os nomes, com quantidade 0 para preencher).
+Os itens de estrutura entram no cálculo de compras (filtro **Estrutura** na tela Compras).
+
+## Fotos
+Em cada etapa do checklist há o botão 📷 (no celular abre a câmera ou a galeria). As fotos são reduzidas automaticamente,
+ficam na aba **Fotos** da máquina e marcam sozinhas o item "Fotos…" do checklist.
+No modo local ficam no navegador; no Supabase ficam no Storage (o `supabase.sql` já cria o espaço "fotos").
+Use **Backup → Baixar backup com fotos** para levar as fotos do modo local para o Supabase.
+
 ## Como funciona o cálculo de compras
 `COMPRAR = necessário − estoque aqui − com o Rafael − a chegar − pedidos já abertos`
 - **Necessário** = lista de material do modelo × máquinas em aberto (ou a simulação “3 Slim + 3 Master”).
