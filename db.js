@@ -146,6 +146,17 @@
       await this._afterSupabaseLogin(data.user.email, { name });
       return "ok";
     },
+    // administrador define a senha de outra pessoa (cria a conta de acesso se ainda não existir)
+    async adminSetPassword(email, pass, name) {
+      if (this.mode !== "supabase") return;
+      const { data, error } = await this.sb.rpc("rbi_definir_senha", { p_email: email, p_senha: pass });
+      if (error) throw new Error(error.message);
+      if (data === "ok") return "alterada";
+      const tmp = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: "rbi_tmp_signup" } });
+      const r = await tmp.auth.signUp({ email: email.trim(), password: pass, options: { data: { name } } });
+      if (r.error) throw new Error(/signups? not allowed|disabled/i.test(r.error.message) ? "O cadastro de contas está desligado no Supabase." : r.error.message);
+      return "criada";
+    },
     async logout() {
       this.user = null;
       sessionStorage.removeItem("rbi_uid"); localStorage.removeItem("rbi_uid");

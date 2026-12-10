@@ -688,7 +688,7 @@
         <li><b>Montagem elétrica</b> — checklists de elétrica e testes; datas de elétrica/testes.</li>
         <li><b>Instalação</b> — checklists de saída e instalação; agenda e conclusão da instalação.</li>
         <li><b>Somente consulta</b> — vê tudo, não altera.</li></ul>
-        ${DB.mode === "supabase" ? `<p class="hint">Novas pessoas se cadastram em <b>“Criar conta”</b> na tela de login e aparecem aqui em “Aguardando aprovação”. Você também pode cadastrar o e-mail antes aqui, com o perfil — quando a pessoa criar a conta com esse e-mail, já entra liberada.</p>` : ""}</div>`;
+        ${DB.mode === "supabase" ? `<p class="hint">Novas pessoas se cadastram em <b>“Criar conta”</b> na tela de login e aparecem aqui em “Aguardando aprovação”. Você também pode cadastrar a pessoa aqui em <b>“+ Novo usuário”</b> com e-mail, perfil e <b>senha</b> — ela já entra direto. Para trocar a senha de alguém, clique no nome e preencha “Nova senha”.</p>` : ""}</div>`;
   }
 
   // ======================================================
@@ -1502,7 +1502,8 @@
         <label>Nome<input name="name" value="${esc(u.name || "")}" required></label>
         <label>${sb ? "E-mail" : "Login"}<input name="login" value="${esc(u.login || "")}" required ${sb ? 'type="email"' : ""}></label>
         <label>Perfil<select name="role">${Object.entries(ROLES).map(([k, r]) => opt(k, r.label, u.role)).join("")}</select></label>
-        ${sb ? "" : `<label>${id ? "Nova senha (deixe em branco para manter)" : "Senha"}<input name="pass" type="text" ${id ? "" : "required"} minlength="4"></label>`}
+        <label>${id ? "Nova senha (deixe em branco para manter)" : sb ? "Senha (opcional — se deixar em branco, a pessoa cria a própria em “Criar conta”)" : "Senha"}<input name="pass" type="text" autocomplete="new-password" ${id || sb ? "" : "required"} minlength="${sb ? 6 : 4}"></label>
+        ${sb ? `<p class="hint">A pessoa entra com este e-mail e a senha que você definir. Passe a senha para ela pessoalmente ou pelo WhatsApp.</p>` : ""}
         <label class="row-check"><input type="checkbox" name="active" ${u.active !== false ? "checked" : ""}> Ativo</label>
         <div class="row-actions">${id && id !== DB.user.id ? `<button type="button" class="btn danger" onclick="A.delUser('${id}')">Excluir</button>` : ""}<span class="grow"></span><button type="button" class="btn" onclick="A.close()">Cancelar</button><button class="btn primary">Salvar</button></div></form>`);
     },
@@ -1512,9 +1513,16 @@
       u.name = f.name.value.trim(); u.login = f.login.value.trim(); u.role = f.role.value; u.active = f.active.checked;
       if (DB.all("users").some((x) => x.login.toLowerCase() === u.login.toLowerCase() && x.id !== u.id)) return alert("Login já usado.");
       if (id === DB.user.id && u.role !== "admin") return alert("Você não pode tirar o seu próprio acesso de administrador.");
-      if (f.pass && f.pass.value) await DB.setPassword(u, f.pass.value); else await DB.put("users", u);
+      const np = f.pass ? f.pass.value : "";
+      if (DB.mode === "supabase") {
+        await DB.put("users", u);
+        if (np) {
+          try { const r = await DB.adminSetPassword(u.login, np, u.name); toast(r === "criada" ? "Usuário criado com senha" : "Senha alterada"); }
+          catch (err) { return alert("Usuário salvo, mas a senha não foi definida: " + err.message); }
+        }
+      } else if (np) await DB.setPassword(u, np); else await DB.put("users", u);
       if (id === DB.user.id) DB.user = u;
-      closeModal(); toast("Usuário salvo"); route();
+      closeModal(); if (!np || DB.mode !== "supabase") toast("Usuário salvo"); route();
     },
     async approve(id) {
       const u = { ...DB.get("users", id) }; u.role = $("#role_" + id).value; u.active = true; u.approvedBy = DB.user.name; u.approvedAt = new Date().toISOString();

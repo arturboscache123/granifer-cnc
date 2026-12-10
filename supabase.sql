@@ -98,3 +98,18 @@ grant usage on schema public to authenticated;
 grant select, insert, update, delete on table public.records to authenticated;
 revoke all on table public.records from anon;
 grant execute on function public.rbi_email(), public.rbi_aprovado(), public.rbi_admin(), public.rbi_sem_usuarios() to authenticated;
+-- Administrador define a senha de um usuário pelo site
+create or replace function public.rbi_definir_senha(p_email text, p_senha text)
+returns text language plpgsql security definer set search_path = public, extensions, auth as $$
+declare n int;
+begin
+  if not public.rbi_admin() then raise exception 'Somente o administrador pode definir senhas'; end if;
+  if length(coalesce(p_senha,'')) < 6 then raise exception 'A senha precisa ter pelo menos 6 caracteres'; end if;
+  update auth.users set encrypted_password = extensions.crypt(p_senha, extensions.gen_salt('bf')),
+         email_confirmed_at = coalesce(email_confirmed_at, now()), updated_at = now()
+   where lower(email) = lower(trim(p_email));
+  get diagnostics n = row_count;
+  return case when n > 0 then 'ok' else 'nao_existe' end;
+end $$;
+revoke all on function public.rbi_definir_senha(text, text) from public, anon;
+grant execute on function public.rbi_definir_senha(text, text) to authenticated;
