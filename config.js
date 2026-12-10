@@ -1,13 +1,10 @@
 // ============================================================
-// CONFIGURAÇÃO
-// Deixe em branco para usar o MODO LOCAL (dados ficam só neste
-// navegador — bom para testar).
-// Para Rafael, Victor e você verem os MESMOS dados em qualquer
-// celular/computador, crie um projeto grátis no Supabase e cole
-// aqui a URL e a chave "anon public" (veja o README.md).
+// CONFIGURAÇÃO DO SITE
+// Cole a "Publishable key" (sb_publishable_...) entre as aspas
+// da linha SUPABASE_ANON_KEY abaixo e salve o arquivo.
 // ============================================================
 window.RBI_CONFIG = {
-  SUPABASE_URL: "",
-  SUPABASE_ANON_KEY: "",
+  SUPABASE_URL: "https://qzeyomgcxqteyssztufk.supabase.co",
+  SUPABASE_ANON_KEY: "COLE_AQUI_A_PUBLISHABLE_KEY",
   EMPRESA: "RBI CNC",
 };

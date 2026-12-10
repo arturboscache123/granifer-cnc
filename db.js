@@ -5,7 +5,7 @@
   const COLLS = ["meta", "users", "models", "items", "bom", "templates", "clients", "machines", "purchases", "moves", "log", "photos", "docs", "maint"];
 
   const DB = {
-    mode: CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY ? "supabase" : "local",
+    mode: CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY && !/COLE_AQUI/.test(CFG.SUPABASE_ANON_KEY) ? "supabase" : "local",
     data: {},
     user: null,
     sb: null,
