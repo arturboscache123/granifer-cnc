@@ -99,9 +99,9 @@
   const activeModels = () => DB.all("models").filter((m) => m.active !== false).sort((a, b) => a.name.localeCompare(b.name));
 
   // ---------------- UI helpers ----------------
-  function toast(msg) {
+  function toast(msg, ms) {
     const t = $("#toast"); t.textContent = msg; t.classList.remove("hidden");
-    clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.add("hidden"), 2600);
+    clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.add("hidden"), ms || 2600);
   }
   function modal(html) { $("#modal-body").innerHTML = html; $("#modal").classList.remove("hidden"); const f = $("#modal input,#modal select,#modal textarea"); if (f) f.focus(); }
   function closeModal() { $("#modal").classList.add("hidden"); $("#modal-body").innerHTML = ""; }
@@ -133,7 +133,7 @@
     { h: "fila", label: "Fila de produção", icon: "⏱", show: () => true },
     { h: "maquinas", label: "Máquinas", icon: "⚙", show: () => true },
     { h: "agenda", label: "Agenda", icon: "▦", show: () => true },
-    { h: "compras", label: "Compras", icon: "🛒", show: () => can("compras") },
+    { h: "compras", label: "Compras", icon: "🛒", show: () => can("compras"), count: () => materialAlerts().filter((a) => a.falta.length).length },
     { h: "estoque", label: "Estoque", icon: "▤", show: () => true },
     { h: "fornecedores", label: "Fornecedores", icon: "🏪", show: () => true },
     { h: "clientes", label: "Clientes", icon: "☺", show: () => true },
@@ -230,6 +230,7 @@
         ${can("compras") ? `<a class="kpi ${need.length ? "warn" : ""}" href="#/compras"><b>${need.length}</b><span>itens para comprar</span></a>
         <a class="kpi" href="#/compras"><b>${pend.length}</b><span>pedidos de compra abertos</span></a>` : ""}
       </div>
+      ${alertBox(false)}
       ${mine}
       <div class="card"><h2><a href="#/processo">Andamento por etapa ➜</a></h2>
         <div class="pipeline">${byStep.map((b) => `<div class="pipe ${b.n ? "has" : ""}"><b>${b.n}</b><span>${b.s}</span></div>`).join("")}</div>
@@ -444,6 +445,41 @@
   }
 
   // ======================================================
+  // ALERTA DE MATERIAL: máquinas da fila que não têm material
+  // reparte o estoque (Granifer + Promaquins) pela ordem da fila;
+  // o que faltar vê se já está a caminho (a chegar + pedidos abertos); o resto precisa comprar
+  // ======================================================
+  function materialAlerts() {
+    const pool = {}, way = {};
+    DB.all("items").forEach((i) => { pool[i.id] = Math.max(0, num(i.stock)) + Math.max(0, num(i.rafael)); way[i.id] = Math.max(0, num(i.arriving)); });
+    DB.all("purchases").filter((p) => p.status === "A pedir" || p.status === "Pedido").forEach((p) => (way[p.item] = (way[p.item] || 0) + num(p.qty)));
+    const out = [];
+    schedule().filter((r) => !r.m.materialOut && !r.m.installDone).forEach((r) => {
+      const falta = [], caminho = [];
+      DB.all("bom").filter((b) => b.model === r.m.model && num(b.qty) > 0).forEach((b) => {
+        let need = num(b.qty);
+        const a = Math.min(need, pool[b.item] || 0); pool[b.item] = (pool[b.item] || 0) - a; need -= a;
+        if (need > 0) { const w = Math.min(need, way[b.item] || 0); way[b.item] = (way[b.item] || 0) - w; need -= w; if (w > 0) caminho.push({ item: b.item, qty: w }); }
+        if (need > 0) falta.push({ item: b.item, qty: need });
+      });
+      if (falta.length || caminho.length) out.push({ m: r.m, start: r.sStart, falta, caminho, urgent: r.sStart && daysBetween(today(), r.sStart) <= 7 });
+    });
+    return out;
+  }
+  function alertBox(full) {
+    if (!can("compras")) return "";
+    const al = materialAlerts().filter((a) => a.falta.length);
+    if (!al.length) return "";
+    const tot = {}; al.forEach((a) => a.falta.forEach((f) => (tot[f.item] = (tot[f.item] || 0) + f.qty)));
+    return `<div class="card alert-mat"><div class="page-head"><h2>⚠️ ${al.length} máquina(s) para produzir sem material — comprar ${Object.keys(tot).length} item(ns)</h2>
+      <button class="btn primary" onclick="A.buyMissing()">Gerar pedidos do que falta</button></div>
+      <ul class="list">${al.map((a) => `<li><a href="#/maquina/${a.m.id}"><b>${esc(a.m.number)}</b> ${modelBadge(a.m.model)} ${esc(clientName(a.m.client))}</a>
+        — começa ${a.start ? fmtD(a.start) : "—"} ${a.urgent ? badge("começa em até 7 dias", "bad") : ""} · ${badge(`faltam ${a.falta.length} itens`, "bad")}${a.caminho.length ? " " + badge(`${a.caminho.length} a caminho`, "info") : ""}
+        ${full ? `<details class="small"><summary class="muted">ver os ${a.falta.length} itens que faltam</summary>${a.falta.map((f) => `${esc(itemDesc(f.item))} (<b>${f.qty}</b>)`).join(" · ")}</details>` : ""}</li>`).join("")}</ul>
+      ${full ? "" : `<a href="#/compras" class="small">Ver detalhes em Compras ➜</a>`}</div>`;
+  }
+
+  // ======================================================
   // CONFIGURAÇÃO (dias por etapa) e FILA DE PRODUÇÃO
   // ======================================================
   const DUR_STEPS = [["estrutura", "Estrutura e mecânica (Promaquins)"], ["eletrica", "Montagem elétrica"], ["testes", "Testes"], ["envio", "Preparar envio (embalar, carregar)"]];
@@ -483,7 +519,8 @@
     const sc = schedule(), ed = can("maq.datas");
     const raf = sc.filter((r) => !r.sDone), ele = sc.filter((r) => !r.eDone).sort((a, b) => a.eStart.localeCompare(b.eStart));
     const mv = (r) => ed ? `<button class="btn sm ghost" title="Subir" onclick="event.stopPropagation();A.filaMove('${r.m.id}',-1)">▲</button><button class="btn sm ghost" title="Descer" onclick="event.stopPropagation();A.filaMove('${r.m.id}',1)">▼</button>` : "";
-    const mq = (m) => `<a href="#/maquina/${m.id}" onclick="event.stopPropagation()"><b>${esc(m.number)}</b></a> ${modelBadge(m.model)}${m.priority === "alta" ? " " + badge("urgente", "bad") : ""}<div class="small muted">${esc(clientCode(m.client))} ${esc(clientName(m.client))}</div>`;
+    const semMat = new Set(materialAlerts().filter((a) => a.falta.length).map((a) => a.m.id));
+    const mq = (m) => `<a href="#/maquina/${m.id}" onclick="event.stopPropagation()"><b>${esc(m.number)}</b></a> ${modelBadge(m.model)}${m.priority === "alta" ? " " + badge("urgente", "bad") : ""}${semMat.has(m.id) ? " " + badge("falta material", "bad") : ""}<div class="small muted">${esc(clientCode(m.client))} ${esc(clientName(m.client))}</div>`;
     el.innerHTML = `<div class="page-head"><div><h1>Fila de produção</h1><div class="muted small">Quem faz o quê e até quando. Calculado com os dias de cada etapa (<a href="#/config">Configuração</a>)${cfg().workdays ? ", contando só dias úteis" : ""}. A ordem segue: posição na fila → urgente → prazo do cliente.</div></div>
         ${ed && sc.length ? `<button class="btn primary" onclick="A.filaApply()">Gravar prazos previstos nas máquinas</button>` : ""}</div>
       ${!sc.length ? `<div class="card muted">Nenhuma máquina em produção. Cadastre em Máquinas ou no cadastro do cliente.</div>` : `
@@ -653,6 +690,7 @@
         <a class="kpi" href="javascript:A.poF('Pedido')"><b>${kp.caminho}</b><span>pedidos a caminho</span></a>
         <a class="kpi ${kp.atras ? "bad" : ""}" href="javascript:A.poF('Pedido')"><b>${kp.atras}</b><span>pedidos atrasados</span></a>
       </div>
+      ${alertBox(true)}
       ${plan.mode === "open" && !nOpen ? `<div class="hint">Nenhuma máquina em aberto, então a lista sai vazia. Cadastre as máquinas (em <a href="#/clientes">Clientes → + Novo cliente</a>, com o pedido, ou em <a href="#/maquinas">Máquinas</a>) ou marque <b>Simular quantidade</b> para ver o que comprar para X máquinas.</div>` : ""}
       <div class="card">
         <div class="plan">
@@ -1341,7 +1379,7 @@
         const u = await DB.login(f.login.value, f.pass.value);
         setorF = u.role === "estrutura" ? "ESTRUTURA E MECÂNICA" : "";
         if (f.keep.checked && DB.mode === "local") localStorage.setItem("rbi_uid", u.id);
-        location.hash = "#/painel"; route();
+        location.hash = "#/painel"; route(); warnMat();
       } catch (err) { $("#login-err").textContent = err.message; $("#login-err").className = /recebido|aguardando/i.test(err.message) ? "ok-msg" : "err"; }
     },
     showSignup() {
@@ -1616,6 +1654,14 @@
       p.qty = got; p.status = "Recebido"; await A._receive(p); await DB.put("purchases", p);
       toast("Recebido e somado ao estoque"); route();
     },
+    async buyMissing() {
+      const tot = {}; materialAlerts().forEach((a) => a.falta.forEach((f) => (tot[f.item] = (tot[f.item] || 0) + f.qty)));
+      const ids = Object.keys(tot); if (!ids.length) return toast("Nada faltando");
+      if (!confirm(`Criar ${ids.length} pedido(s) de compra "A pedir" com o que falta para as máquinas da fila?`)) return;
+      const arr = [];
+      for (const id of ids) { const it = DB.get("items", id) || {}; arr.push({ id: DB.uid(), number: "PC-" + String(await nextCounter("purchase")).padStart(4, "0"), item: id, qty: tot[id], supplier: it.supplier || "", status: "A pedir", notes: "Falta para máquinas da fila" }); }
+      await DB.putMany("purchases", arr); toast(arr.length + " pedido(s) criado(s)"); route();
+    },
     async genPOs() {
       const sel = $$(".nsel:checked"); if (!sel.length) return alert("Marque os itens na lista.");
       const sup = prompt("Fornecedor (opcional — em branco usa o fornecedor do cadastro do item):", "");
@@ -1871,6 +1917,14 @@
     } catch (e) {}
   }
   checkVer(); setInterval(checkVer, 120000);
+  // ao entrar, avisa quem compra se há máquina sem material
+  let matWarned = false;
+  function warnMat() {
+    if (matWarned || !DB.user || !can("compras")) return;
+    matWarned = true;
+    const n = materialAlerts().filter((a) => a.falta.length).length;
+    if (n) setTimeout(() => toast(`⚠️ ${n} máquina(s) para produzir sem material — veja em Compras`, 8000), 600);
+  }
 
-  DB.init().then(route).catch((e) => { $("#app").innerHTML = `<div class="card err">Erro ao iniciar: ${esc(e.message)}</div>`; });
+  DB.init().then(() => { route(); warnMat(); }).catch((e) => { $("#app").innerHTML = `<div class="card err">Erro ao iniciar: ${esc(e.message)}</div>`; });
 })();
