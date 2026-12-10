@@ -1,0 +1,257 @@
+// Camada de dados: modo LOCAL (localStorage) ou SUPABASE (compartilhado).
+(function () {
+  const CFG = window.RBI_CONFIG || {};
+  const LS_KEY = "rbi_db_v1";
+  const COLLS = ["meta", "users", "models", "items", "bom", "templates", "clients", "machines", "purchases", "moves", "log"];
+
+  const DB = {
+    mode: CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY ? "supabase" : "local",
+    data: {},
+    user: null,
+    sb: null,
+    onChange: null,
+
+    async init() {
+      COLLS.forEach((c) => (this.data[c] = {}));
+      if (this.mode === "supabase") {
+        this.sb = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY);
+        const { data } = await this.sb.auth.getSession();
+        if (data.session) await this._afterSupabaseLogin(data.session.user.email);
+      } else {
+        const raw = localStorage.getItem(LS_KEY);
+        if (raw) {
+          try { Object.assign(this.data, JSON.parse(raw)); } catch (e) { console.error(e); }
+        }
+        COLLS.forEach((c) => (this.data[c] = this.data[c] || {}));
+        await this.seedIfEmpty();
+        const sid = sessionStorage.getItem("rbi_uid") || localStorage.getItem("rbi_uid");
+        if (sid && this.data.users[sid]) this.user = this.data.users[sid];
+      }
+    },
+
+    // ---------- leitura ----------
+    all(coll) { return Object.values(this.data[coll] || {}); },
+    get(coll, id) { return (this.data[coll] || {})[id]; },
+
+    // ---------- escrita ----------
+    async put(coll, obj) {
+      if (!obj.id) obj.id = uid();
+      obj._upd = new Date().toISOString();
+      obj._by = this.user ? this.user.name : "";
+      this.data[coll][obj.id] = obj;
+      if (this.mode === "supabase") {
+        const { error } = await this.sb.from("records").upsert({
+          coll, id: obj.id, data: obj, updated_at: obj._upd, updated_by: obj._by,
+        });
+        if (error) { alert("Erro ao salvar no servidor: " + error.message); throw error; }
+      } else this._persist();
+      return obj;
+    },
+    async putMany(coll, arr) {
+      if (this.mode === "supabase") {
+        const now = new Date().toISOString();
+        const rows = arr.map((o) => {
+          if (!o.id) o.id = uid();
+          o._upd = now; o._by = this.user ? this.user.name : "";
+          this.data[coll][o.id] = o;
+          return { coll, id: o.id, data: o, updated_at: now, updated_by: o._by };
+        });
+        for (let i = 0; i < rows.length; i += 500) {
+          const { error } = await this.sb.from("records").upsert(rows.slice(i, i + 500));
+          if (error) { alert("Erro ao salvar: " + error.message); throw error; }
+        }
+      } else {
+        arr.forEach((o) => { if (!o.id) o.id = uid(); this.data[coll][o.id] = o; });
+        this._persist();
+      }
+    },
+    async del(coll, id) {
+      delete this.data[coll][id];
+      if (this.mode === "supabase") {
+        const { error } = await this.sb.from("records").delete().eq("coll", coll).eq("id", id);
+        if (error) alert("Erro ao excluir: " + error.message);
+      } else this._persist();
+    },
+    async log(text, ref) {
+      const e = { id: uid(), at: new Date().toISOString(), user: this.user ? this.user.name : "", text, ref: ref || "" };
+      await this.put("log", e);
+    },
+    _persist() { localStorage.setItem(LS_KEY, JSON.stringify(this.data)); },
+
+    // ---------- recarregar (modo compartilhado) ----------
+    async reload() {
+      if (this.mode !== "supabase") return;
+      const fresh = {}; COLLS.forEach((c) => (fresh[c] = {}));
+      let from = 0;
+      for (;;) {
+        const { data, error } = await this.sb.from("records").select("coll,id,data").range(from, from + 999);
+        if (error) { console.error(error); return; }
+        data.forEach((r) => { if (fresh[r.coll]) fresh[r.coll][r.id] = r.data; });
+        if (data.length < 1000) break;
+        from += 1000;
+      }
+      this.data = fresh;
+    },
+
+    // ---------- login ----------
+    async login(login, pass) {
+      if (this.mode === "supabase") {
+        const { data, error } = await this.sb.auth.signInWithPassword({ email: login.trim(), password: pass });
+        if (error) throw new Error("E-mail ou senha inválidos");
+        await this._afterSupabaseLogin(data.user.email);
+        return this.user;
+      }
+      const h = await hash(pass);
+      const u = this.all("users").find((x) => x.login.toLowerCase() === login.trim().toLowerCase() && x.active !== false);
+      if (!u || u.passHash !== h) throw new Error("Usuário ou senha inválidos");
+      this.user = u;
+      sessionStorage.setItem("rbi_uid", u.id);
+      return u;
+    },
+    async _afterSupabaseLogin(email) {
+      await this.reload();
+      let u = this.all("users").find((x) => (x.login || "").toLowerCase() === email.toLowerCase());
+      if (!u && this.all("users").length === 0) {
+        // primeiro acesso: quem entra primeiro vira administrador
+        u = { id: uid(), name: email.split("@")[0], login: email, role: "admin", active: true };
+        this.user = u;
+        await this.put("users", u);
+        await this.seedIfEmpty();
+      }
+      if (!u || u.active === false) {
+        await this.sb.auth.signOut();
+        throw new Error("Seu e-mail ainda não foi liberado. Peça ao administrador para cadastrar você em Usuários.");
+      }
+      this.user = u;
+    },
+    async logout() {
+      this.user = null;
+      sessionStorage.removeItem("rbi_uid"); localStorage.removeItem("rbi_uid");
+      if (this.mode === "supabase") await this.sb.auth.signOut();
+    },
+    async setPassword(user, pass) {
+      if (this.mode === "supabase") {
+        const { error } = await this.sb.auth.updateUser({ password: pass });
+        if (error) throw error;
+        return;
+      }
+      user.passHash = await hash(pass);
+      await this.put("users", user);
+    },
+
+    // ---------- dados iniciais (da planilha) ----------
+    async seedIfEmpty() {
+      if (this.get("meta", "seed")) return;
+      const S = window.RBI_SEED || { items: [], bom: [] };
+      await this.putMany("models", [
+        { id: "slim", name: "Slim", desc: "Máquina menor", prefix: "SL", color: "#2563eb", active: true },
+        { id: "master", name: "Master", desc: "Máquina maior", prefix: "MS", color: "#9333ea", active: true },
+      ]);
+      await this.putMany("items", S.items.map((i) => ({ ...i })));
+      await this.putMany("bom", S.bom.map((b) => ({ id: b.model + "_" + b.item, ...b })));
+      const tpls = [];
+      ["slim", "master"].forEach((m) =>
+        Object.entries(DEFAULT_CHECKLISTS).forEach(([stage, items]) =>
+          tpls.push({ id: m + "_" + stage, model: m, stage, items: items.slice() })));
+      await this.putMany("templates", tpls);
+      if (this.mode === "local" && this.all("users").length === 0) {
+        await this.putMany("users", [
+          { id: "u_admin", name: "Administrador", login: "admin", role: "admin", active: true, passHash: await hash("admin123") },
+          { id: "u_rafael", name: "Rafael", login: "rafael", role: "estrutura", active: true, passHash: await hash("rafael123") },
+          { id: "u_victor", name: "Victor", login: "victor", role: "compras", active: true, passHash: await hash("victor123") },
+        ]);
+      }
+      await this.put("meta", { id: "seed", at: new Date().toISOString() });
+      await this.put("meta", { id: "counters", machine: 0, client: 0, purchase: 0 });
+    },
+
+    exportJSON() { return JSON.stringify({ app: "rbi", version: 1, exported: new Date().toISOString(), data: this.data }, null, 1); },
+    async importJSON(txt) {
+      const j = JSON.parse(txt);
+      if (!j.data) throw new Error("Arquivo inválido");
+      for (const c of COLLS) {
+        if (c === "users" && this.mode === "supabase") continue;
+        const arr = Object.values(j.data[c] || {});
+        if (arr.length) await this.putMany(c, arr);
+      }
+    },
+    async resetLocal() { localStorage.removeItem(LS_KEY); location.reload(); },
+  };
+
+  const DEFAULT_CHECKLISTS = {
+    material: [
+      "Conferir lista de material elétrico separada para esta máquina",
+      "Conferir material mecânico (redutores, esteira porta-cabo)",
+      "Conferir sanfonas do modelo correto",
+      "Conferir cabos de servo do comprimento correto (Slim 10 m / Master 15 m)",
+      "Registrar faltas na aba Compras",
+    ],
+    estrutura: [
+      "Base / mesa soldada e esquadrejada",
+      "Pintura concluída",
+      "Guias lineares eixo X alinhadas",
+      "Cremalheiras / transmissão instaladas",
+      "Pórtico (eixo Y) montado e alinhado",
+      "Eixo Z montado",
+      "Redutores planetários montados",
+      "Esteira porta-cabo instalada",
+      "Sanfonas instaladas",
+      "Suportes de fim de curso e sensores fixados",
+      "Teste de movimentação manual dos eixos",
+      "Fotos da estrutura pronta",
+    ],
+    eletrica: [
+      "Painel montado na almofada (disjuntores, contatores, trilhos)",
+      "Fontes 24 V instaladas e testadas",
+      "CLP + expansões + IHM instalados",
+      "Drivers e motores ligados",
+      "Sensores indutivos e fins de curso ligados",
+      "Botões, emergência e relé de segurança",
+      "Inversor e motor do spindle",
+      "Ventiladores e filtros do painel",
+      "Aterramento conferido",
+      "Anilhas / identificação dos cabos",
+      "Programa carregado e backup no pendrive",
+    ],
+    testes: [
+      "Referenciamento (home) dos eixos X, Y, Z",
+      "Teste de emergência e fins de curso",
+      "Teste do spindle / rotação",
+      "Teste do sensor probe",
+      "Teste da válvula de água",
+      "Teste do controle remoto",
+      "Corte de teste aprovado",
+      "Fotos e vídeo da máquina funcionando",
+    ],
+    expedicao: [
+      "Número do cliente e da máquina na etiqueta",
+      "Plaqueta com número de série fixada",
+      "Manual / documentação / esquema elétrico",
+      "Pendrive com backup do programa",
+      "Controle remoto e acessórios",
+      "Eixos travados para transporte",
+      "Nota fiscal emitida",
+      "Fotos da carga no caminhão",
+    ],
+    instalacao: [
+      "Volumes conferidos no cliente (check-in)",
+      "Máquina posicionada e nivelada",
+      "Tensão e rede elétrica do cliente conferidas",
+      "Aterramento do cliente conferido",
+      "Teste de funcionamento completo",
+      "Treinamento do operador",
+      "Termo de entrega assinado",
+      "Garantia explicada ao cliente",
+      "Fotos da instalação",
+    ],
+  };
+  DB.DEFAULT_CHECKLISTS = DEFAULT_CHECKLISTS;
+
+  function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+  async function hash(s) {
+    const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("rbi::" + s));
+    return Array.from(new Uint8Array(b)).map((x) => x.toString(16).padStart(2, "0")).join("");
+  }
+  DB.uid = uid;
+  window.DB = DB;
+})();
