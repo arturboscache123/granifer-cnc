@@ -150,7 +150,7 @@
     const p = page || "painel";
     renderShell(p);
     const main = $("#main");
-    const views = { processo: vProcesso, painel: vPainel, maquinas: vMaquinas, maquina: vMaquina, agenda: vAgenda, compras: vCompras, estoque: vEstoque, fornecedores: vFornecedores, clientes: vClientes, cliente: vCliente, documentos: vDocumentos, manutencoes: vManutencoes, modelos: vModelos, modelo: vModelo, usuarios: vUsuarios, backup: vBackup, etiqueta: vEtiqueta, listacompra: vListaCompra, fila: vFila, config: vConfig };
+    const views = { processo: vProcesso, painel: vPainel, maquinas: vMaquinas, maquina: vMaquina, agenda: vAgenda, compras: vCompras, estoque: vEstoque, fornecedores: vFornecedores, clientes: vClientes, cliente: vCliente, documentos: vDocumentos, manutencoes: vManutencoes, modelos: vModelos, modelo: vModelo, usuarios: vUsuarios, backup: vBackup, etiqueta: vEtiqueta, listacompra: vListaCompra, relatorio: vRelatorio, fila: vFila, config: vConfig };
     const nav = NAV.find((n) => n.h === p);
     if (nav && !nav.show()) { main.innerHTML = `<div class="card">Sem permissão para esta área.</div>`; return; }
     const y = window.scrollY, key = p + "/" + (id || "");
@@ -231,6 +231,7 @@
         <a class="kpi" href="#/compras"><b>${pend.length}</b><span>pedidos de compra abertos</span></a>` : ""}
       </div>
       ${alertBox(false)}
+      ${(() => { const ns = open.concat(ms.filter((m) => m.installDone)).filter((m, i, a) => a.indexOf(m) === i && needSerial(m)); return ns.length ? `<div class="card alert-mat"><h2>🏷 ${ns.length} máquina(s) prontas/enviadas sem nº de série</h2><ul class="list">${ns.map((m) => `<li><a href="#/maquina/${m.id}"><b>${esc(m.number)}</b> ${modelBadge(m.model)} ${esc(clientName(m.client))}</a> — ${esc(stepOf(m))} ${can("maq.editar") ? `<button class="btn sm primary" onclick="A.askSerial('${m.id}')">Informar</button>` : ""}</li>`).join("")}</ul></div>` : ""; })()}
       ${mine}
       <div class="card"><h2><a href="#/processo">Andamento por etapa ➜</a></h2>
         <div class="pipeline">${byStep.map((b) => `<div class="pipe ${b.n ? "has" : ""}"><b>${b.n}</b><span>${b.s}</span></div>`).join("")}</div>
@@ -354,7 +355,7 @@
     if (mTab === "checklists") body = machineChecklists(m);
     if (mTab === "fotos") body = machinePhotos(m);
     if (mTab === "docs") body = `<div class="row-actions"><span class="muted small">Documentos desta máquina, do cliente ${esc(clientName(m.client))} e os padrão do modelo ${esc(modelName(m.model))}.</span><span class="grow"></span>
-        ${can("docs") ? `<button class="btn" onclick="A.linkDoc('machine','${m.id}')">Vincular documento existente</button><button class="btn primary" onclick="A.editDoc('',{machines:['${m.id}'],clients:${m.client ? `['${m.client}']` : "[]"},model:'${m.model}'})">+ Enviar documento</button>` : ""}</div>` + docTable(docsForMachine(m), { machine: m.id });
+        ${can("docs") ? `<button class="btn" onclick="A.linkDoc('machine','${m.id}')">Vincular documento existente</button><button class="btn primary" onclick="A.editDoc('',{machines:['${m.id}'],clients:${m.client ? `['${m.client}']` : "[]"},model:'${m.model}'})">+ Enviar documento</button>` : ""}</div>` + dlBar("machine", m.id, docsForMachine(m)) + docTable(docsForMachine(m), { machine: m.id });
     if (mTab === "manut") body = `<div class="row-actions"><span class="grow"></span>${can("manut") ? `<button class="btn primary" onclick="A.editMaint('','${m.id}')">+ Nova manutenção</button>` : ""}</div>` + maintTable(DB.all("maint").filter((x) => x.machine === m.id), false);
     if (mTab === "historico") {
       const logs = DB.all("log").filter((l) => l.ref === m.id).sort((a, b) => b.at.localeCompare(a.at));
@@ -363,7 +364,8 @@
     el.innerHTML = `
       <div class="page-head"><div><a href="#/maquinas" class="muted">← Máquinas</a><h1>${esc(m.number)} ${modelBadge(m.model)} ${stepBadge(m)}</h1>
         <div class="muted">${clientCode(m.client) ? `<b>${esc(clientCode(m.client))}</b> · ` : ""}${esc(clientName(m.client))}${m.serial ? " · Série " + esc(m.serial) : ""}</div></div>
-        <div><a class="btn" href="#/etiqueta/${m.id}">🖨 Etiqueta / romaneio</a></div></div>
+        <div><a class="btn" href="#/relatorio/${m.id}">📄 Relatório da máquina</a> <button class="btn" onclick="A.zipDocs('machine','${m.id}','all')">⬇ Baixar tudo (ZIP)</button> <a class="btn" href="#/etiqueta/${m.id}">🖨 Etiqueta / romaneio</a></div></div>
+      ${needSerial(m) ? `<div class="alert">⚠️ Falta o <b>número de série</b> desta máquina. ${can("maq.editar") ? `<button class="btn sm primary" onclick="A.askSerial('${m.id}')">Informar nº de série</button>` : "Avise o Victor."}</div>` : ""}
       ${lateFlags(m).length ? `<div class="alert">${lateFlags(m).map(esc).join(" · ")}</div>` : ""}
       ${processBox(m)}
       <div class="tabs">${tabs.map(([k, l]) => `<button class="${mTab === k ? "on" : ""}" onclick="A.mtab('${k}')">${l}</button>`).join("")}</div>
@@ -551,6 +553,88 @@
     await DB.put("machines", m); await DB.log(`Máquina criada (${modelName(m.model)}) no cadastro do cliente`, m.id);
     return m;
   }
+  // ---------------- número de série ----------------
+  const needSerial = (m) => !m.cancelled && !m.serial && !!(m.testDone || m.shipDone || m.installDone);
+
+  // ---------------- baixar documentos (ZIP) ----------------
+  const DL_GROUPS = [["all", "Tudo"], ["manual", "Manuais"], ["projeto", "Projetos e desenhos"], ["outro", "Outros documentos"]];
+  function docGroup(d) { const t = (d.type || "").toLowerCase(); return t.startsWith("manual") ? "manual" : /projeto|desenho|programa/.test(t) ? "projeto" : "outro"; }
+  function dlBar(scope, id, docs) {
+    const nf = (g) => docs.filter((d) => g === "all" || docGroup(d) === g).reduce((a, d) => a + (d.files || []).length, 0);
+    const btns = DL_GROUPS.filter(([g]) => nf(g) > 0).map(([g, l]) => `<button class="btn sm ${g === "all" ? "primary" : ""}" onclick="A.zipDocs('${scope}','${id}','${g}')">⬇ ${l} (${nf(g)})</button>`).join(" ");
+    return btns ? `<div class="row-actions dlbar"><b class="small">Baixar:</b> ${btns} <span class="muted small">Para um só, use o ⬇ na linha do documento.</span></div>` : "";
+  }
+  const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  function crc32(u8) { let c = 0xffffffff; for (let i = 0; i < u8.length; i++) c = CRC[(c ^ u8[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
+  // ZIP simples (sem compressão) — funciona em qualquer navegador, sem biblioteca externa
+  function makeZip(files) {
+    const enc = new TextEncoder(), parts = [], central = []; let off = 0;
+    const d = new Date(), dt = ((d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1)) & 0xffff, dd = (((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate()) & 0xffff;
+    const used = new Set();
+    for (const f of files) {
+      let name = f.name; for (let k = 2; used.has(name); k++) name = f.name.replace(/(\.[^./]+)?$/, `_${k}$1`); used.add(name);
+      const nb = enc.encode(name), data = f.data, crc = crc32(data);
+      const h = new DataView(new ArrayBuffer(30));
+      h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true); h.setUint16(10, dt, true); h.setUint16(12, dd, true);
+      h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, nb.length, true); h.setUint16(28, 0, true);
+      parts.push(h, nb, data);
+      const c = new DataView(new ArrayBuffer(46));
+      c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true); c.setUint16(12, dt, true); c.setUint16(14, dd, true);
+      c.setUint32(16, crc, true); c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, nb.length, true); c.setUint32(42, off, true);
+      central.push(c, nb); off += 30 + nb.length + data.length;
+    }
+    const csize = central.reduce((a, x) => a + x.byteLength, 0);
+    const e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, csize, true); e.setUint32(16, off, true);
+    return new Blob([...parts, ...central, e], { type: "application/zip" });
+  }
+  const safeName = (t) => String(t || "").replace(/[\\/:*?"<>|]+/g, "_").replace(/\s+/g, " ").trim().slice(0, 80) || "sem_nome";
+  async function buildZip(docs, extra, zipName) {
+    const files = []; let fail = 0, n = 0;
+    const total = docs.reduce((a, d) => a + (d.files || []).length, 0) + extra.reduce((a, x) => a + (x.files || []).length, 0);
+    const fetchOne = async (path) => { const b = await DB.getPhotoBlob(path); if (!b) throw new Error("x"); return new Uint8Array(await b.arrayBuffer()); };
+    for (const d of docs) for (const f of d.files || []) { toast(`Juntando arquivos… ${++n}/${total}`, 60000); try { files.push({ name: `${safeName(d.type || "Documentos")}/${safeName(d.title)}${d.version ? " - " + safeName(d.version) : ""}/${safeName(f.name)}`, data: await fetchOne(f.path) }); } catch (e) { fail++; } }
+    for (const x of extra) for (const f of x.files || []) { toast(`Juntando arquivos… ${++n}/${total}`, 60000); try { files.push({ name: `${x.folder}/${safeName(f.name)}`, data: await fetchOne(f.path) }); } catch (e) { fail++; } }
+    if (!files.length && !extra.some((x) => x.text)) { toast(""); return alert("Nenhum arquivo para baixar."); }
+    extra.filter((x) => x.text).forEach((x) => files.push({ name: x.textName, data: new TextEncoder().encode(x.text) }));
+    downloadBlob(makeZip(files), zipName);
+    toast(`ZIP pronto: ${files.length} arquivo(s)${fail ? ` — ${fail} não encontrado(s)` : ""}`, 5000);
+  }
+  function downloadBlob(blob, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); }
+
+  // ---------------- relatório da máquina (atendimentos, documentos, histórico) ----------------
+  function reportHTML(m) {
+    const c = DB.get("clients", m.client) || {};
+    const mts = DB.all("maint").filter((x) => x.machine === m.id).sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+    const docs = docsForMachine(m);
+    const logs = DB.all("log").filter((l) => l.ref === m.id).sort((a, b) => a.at.localeCompare(b.at));
+    const kit = kitList(m);
+    const money = (v) => v ? "R$ " + num(v).toLocaleString("pt-BR", { minimumFractionDigits: 2 }) : "";
+    const tot = { h: mts.reduce((a, x) => a + num(x.hours), 0), c: mts.reduce((a, x) => a + num(x.cost), 0) };
+    const row = (l, v) => v ? `<tr><th>${l}</th><td>${v}</td></tr>` : "";
+    return `<div class="rep">
+      <div class="rep-head"><div><div class="lbl-co">${esc(CFG.EMPRESA || "Granifer Cnc")}</div><h1>Relatório da máquina ${esc(m.number)}</h1><div>Emitido em ${fmtD(today())} por ${esc(DB.user ? DB.user.name : "")}</div></div>
+        <div class="rep-serial">Nº de série<br><b>${esc(m.serial || "—")}</b></div></div>
+      <h2>Máquina e cliente</h2>
+      <table class="rep-t">${row("Máquina", `<b>${esc(m.number)}</b> — ${esc(modelName(m.model))}`)}${row("Nº de série", esc(m.serial || "não informado"))}${row("Cliente", `${esc(c.code || "")} ${esc(c.name || "")}${c.doc ? " · " + esc(c.doc) : ""}`)}${row("Endereço", esc([c.address, c.city, c.uf, c.cep].filter(Boolean).join(" — ")))}${row("Contato", esc([c.contact, c.phone, c.email].filter(Boolean).join(" · ")))}${row("Nota fiscal", esc(m.invoice || ""))}${row("Etapa atual", esc(stepOf(m)))}</table>
+      <h2>Datas</h2>
+      <table class="rep-t">${[["orderDate", "Pedido"], ["dueDate", "Prazo de entrega ao cliente"], ["prodStart", "Início da produção"], ["structDone", "Estrutura entregue"], ["elecDone", "Elétrica entregue"], ["testDone", "Testes aprovados"], ["shipDone", "Enviada"], ["installDate", "Instalação agendada"], ["installDone", "Instalada"], ["warrantyEnd", "Fim da garantia"]].map(([k, l]) => row(l, fmtD(m[k]))).join("")}</table>
+      ${kit.length ? `<h2>Peças a mais e insumos enviados</h2><ul>${kit.map(({ b, it }) => `<li>${((m.kit || {})[it.id] || {}).ok ? "☑" : "☐"} ${b.qty} ${esc(it.unit || "UN")} — ${esc(it.desc)}</li>`).join("")}</ul>` : ""}
+      <h2>Atendimentos / manutenções (${mts.length})</h2>
+      ${mts.length ? mts.map((x) => `<div class="rep-at"><div class="rep-at-h"><b>${esc(x.number || "")}</b> · ${fmtD(x.date)} · ${esc(x.type || "")} · ${esc(x.status || "")}${x.warranty ? " · garantia" : ""}</div>
+        <table class="rep-t">${row("Técnico", esc(x.tech || ""))}${row("Pedido por", esc(x.requester || ""))}${row("Problema relatado", esc(x.problem || "").replace(/\n/g, "<br>"))}${row("Serviço realizado", esc(x.service || "").replace(/\n/g, "<br>"))}${row("Peças", esc(x.parts || "").replace(/\n/g, "<br>"))}${row("Horas", x.hours ? esc(String(x.hours)) + " h" : "")}${row("Custo", money(x.cost))}${row("Horímetro", esc(x.meter || ""))}${row("Próxima preventiva", fmtD(x.nextDate))}${row("Observações", esc(x.notes || "").replace(/\n/g, "<br>"))}${row("Anexos", (x.files || []).map((f) => esc(f.name)).join(", "))}</table></div>`).join("") + `<p><b>Total:</b> ${mts.length} atendimento(s) · ${tot.h} h · ${money(tot.c) || "R$ 0,00"}</p>` : `<p>Nenhum atendimento registrado.</p>`}
+      <h2>Documentos guardados (${docs.length})</h2>
+      ${docs.length ? `<table class="rep-t"><tr><th>Tipo</th><th>Documento</th><th>Versão</th><th>Arquivos</th></tr>${docs.map((d) => `<tr><td>${esc(d.type || "")}</td><td>${esc(d.title)}</td><td>${esc(d.version || "")}</td><td>${(d.files || []).map((f) => esc(f.name)).join(", ")}</td></tr>`).join("")}</table>` : `<p>Nenhum documento.</p>`}
+      <h2>Histórico</h2>
+      ${logs.length ? `<ul class="rep-log">${logs.map((l) => `<li>${fmtDT(l.at)} · ${esc(l.user)} — ${esc(l.text)}</li>`).join("")}</ul>` : `<p>Sem registros.</p>`}
+    </div>`;
+  }
+  function vRelatorio(el, id) {
+    const m = DB.get("machines", id); if (!m) return vPainel(el);
+    el.innerHTML = `<div class="noprint row-actions"><a href="#/maquina/${m.id}" class="btn">← Voltar</a><span class="grow"></span><button class="btn" onclick="A.zipDocs('machine','${m.id}','all')">⬇ Baixar tudo (ZIP)</button> <button class="btn primary" onclick="window.print()">Imprimir / salvar PDF</button></div>
+      <div class="card">${reportHTML(m)}</div>`;
+  }
+
   // ---------------- lista do que comprar (separada por fornecedor) ----------------
   function shoppingList() {
     const q = {};
@@ -1092,7 +1176,7 @@
       return `<tr onclick="A.editDoc('${d.id}')"><td><b>${esc(d.title)}</b>${d.notes ? `<br><small class="muted">${esc(d.notes.slice(0, 90))}</small>` : ""}</td><td>${badge(d.type || "", "info")}</td><td>${d.model ? modelBadge(d.model) : ""}${d.allModel ? " " + badge("padrão do modelo", "mute") : ""}</td><td>${esc(d.version || "")}</td>
         <td onclick="event.stopPropagation()">${(d.files || []).map((f) => `<a href="javascript:A.openFile('${esc(f.path)}','${esc(f.name).replace(/'/g, "")}')" class="file">${fileIcon(f.name)} ${esc(f.name)}</a>`).join("<br>") || "—"}</td>
         <td class="small">${cl ? "Clientes: " + esc(cl) : ""}${cl && mq ? "<br>" : ""}${mq ? "Máquinas: " + esc(mq) : ""}</td>
-        <td class="nowrap" onclick="event.stopPropagation()">${unlink && can("docs") ? `<button class="btn sm ghost" onclick="A.unlinkDoc('${d.id}','${ctx.client ? "client" : "machine"}','${ctx.client || ctx.machine}')">desvincular</button>` : ""}</td></tr>`;
+        <td class="nowrap" onclick="event.stopPropagation()">${(d.files || []).length ? `<button class="btn sm ghost" title="Baixar este documento" onclick="A.zipDoc('${d.id}')">⬇</button>` : ""}${unlink && can("docs") ? `<button class="btn sm ghost" onclick="A.unlinkDoc('${d.id}','${ctx.client ? "client" : "machine"}','${ctx.client || ctx.machine}')">desvincular</button>` : ""}</td></tr>`;
     }).join("")}</tbody></table></div>`;
   }
   let dq = { q: "", type: "", model: "", client: "" };
@@ -1146,10 +1230,11 @@
     el.innerHTML = `<div class="page-head"><div><a href="#/clientes" class="muted">← Clientes</a><h1><span class="badge info big">${esc(c.code)}</span> ${esc(c.name)}</h1>
         <div class="muted">${esc([c.doc, c.city && c.city + (c.uf ? "/" + c.uf : ""), c.contact, c.phone, c.email].filter(Boolean).join(" · "))}</div></div>
         <button class="btn" onclick="A.editClient('${id}')">${can("clientes") ? "Editar dados" : "Ver dados"}</button></div>
-      <div class="card"><h2>Máquinas (${ms.length})</h2>${machineTable(ms, ["number", "model", "serial", "dueDate", "installDate", "step"])}</div>
+      <div class="card"><h2>Máquinas (${ms.length})</h2>${machineTable(ms, ["number", "model", "serial", "dueDate", "installDate", "step"])}
+        ${ms.length ? `<div class="row-actions">${ms.map((m) => `<a class="btn sm" href="#/relatorio/${m.id}">📄 Relatório ${esc(m.number)}${m.serial ? " · série " + esc(m.serial) : ""}</a>`).join("")}</div>` : ""}</div>
       <div class="card"><div class="page-head"><h2>Documentos e projetos guardados (${docs.length})</h2>
         <div>${can("docs") ? `<button class="btn" onclick="A.linkDoc('client','${id}')">Vincular documento existente</button> <button class="btn primary" onclick="A.editDoc('',{clients:['${id}']})">+ Enviar documento</button>` : ""}</div></div>
-        ${docTable(docs, { client: id })}</div>
+        ${dlBar("client", id, docs)}${docTable(docs, { client: id })}</div>
       <div class="card"><div class="page-head"><h2>Manutenções (${mts.length})</h2>${can("manut") && ms.length ? `<button class="btn primary" onclick="A.editMaint('','${ms[0].id}')">+ Nova manutenção</button>` : ""}</div>${maintTable(mts, true)}</div>`;
   }
 
@@ -1316,6 +1401,11 @@
       let d = today();
       if (ph.done === "installDate") { d = prompt("Data da instalação (dd/mm/aaaa):", fmtD(addDays(today(), 3))); if (!d) return; const [dd, mm, yy] = d.split("/"); d = `${yy}-${mm.padStart(2, "0")}-${dd.padStart(2, "0")}`; }
       else if (!confirm(`Confirmar: "${ph.next}" em ${fmtD(d)}?`)) return;
+      if (ph.done === "shipDone" && !m.serial) {
+        const sn = prompt(`Antes de enviar, informe o NÚMERO DE SÉRIE da máquina ${m.number}:`, "");
+        if (!sn || !sn.trim()) return alert("Envio não registrado: o número de série é obrigatório.");
+        m.serial = sn.trim(); await DB.log("Nº de série: " + m.serial, id);
+      }
       m[ph.done] = d; await DB.put("machines", m);
       await DB.log(`${ph.next}: ${fmtD(d)} (fase ${stepOf(m)})`, id);
       toast("Fase atualizada: " + stepOf(m)); route();
@@ -1459,6 +1549,8 @@
       if (!f.notes.disabled) m.notes = f.notes.value;
       if (f.cancelled) m.cancelled = f.cancelled.checked;
       if (machines().some((x) => x.number === m.number && x.id !== m.id)) return alert("Já existe uma máquina com esse número.");
+      if (m.shipDone && !m.serial) { const sn = prompt(`A máquina foi enviada: informe o NÚMERO DE SÉRIE de ${m.number}:`, ""); if (!sn || !sn.trim()) return alert("Informe o número de série para registrar o envio."); m.serial = sn.trim(); }
+      if (m.serial && machines().some((x) => x.id !== m.id && (x.serial || "").toLowerCase() === m.serial.toLowerCase())) return alert("Esse número de série já está em outra máquina.");
       if (isNew) {
         const md = DB.get("models", m.model);
         if (md && md.leadDays && !m.dueDate) m.dueDate = addDays(m.orderDate || today(), num(md.leadDays));
@@ -1676,6 +1768,31 @@
       }
       p.qty = got; p.status = "Recebido"; await A._receive(p); await DB.put("purchases", p);
       toast("Recebido e somado ao estoque"); route();
+    },
+    async askSerial(id) {
+      const m = { ...DB.get("machines", id) };
+      const s2 = prompt(`Número de série da máquina ${m.number}:`, m.serial || ""); if (s2 === null || !s2.trim()) return;
+      if (machines().some((x) => x.id !== id && (x.serial || "").toLowerCase() === s2.trim().toLowerCase())) return alert("Esse número de série já está em outra máquina.");
+      m.serial = s2.trim(); await DB.put("machines", m); await DB.log("Nº de série: " + m.serial, id); toast("Nº de série salvo"); route();
+    },
+    async zipDocs(scope, id, group) {
+      let docs, name, extra = [];
+      if (scope === "machine") {
+        const m = DB.get("machines", id); docs = docsForMachine(m);
+        name = `${m.number}${m.serial ? "_serie_" + m.serial : ""}`;
+        if (group === "all") {
+          DB.all("maint").filter((x) => x.machine === id).forEach((x) => extra.push({ folder: `Atendimentos/${safeName((x.number || "") + " " + fmtD(x.date).replace(/\//g, "-"))}`, files: x.files || [] }));
+          extra.push({ text: `<!DOCTYPE html><meta charset="utf-8"><title>Relatório ${esc(m.number)}</title><style>body{font-family:Arial,sans-serif;max-width:900px;margin:20px auto;color:#111}table{border-collapse:collapse;width:100%;margin-bottom:10px}th,td{border:1px solid #ccc;padding:5px;text-align:left;vertical-align:top}th{width:200px;background:#f4f4f4}.rep-head{display:flex;justify-content:space-between}.rep-serial{border:2px solid #000;padding:8px 14px;text-align:center}.rep-at{margin-bottom:14px}</style>${reportHTML(m)}`, textName: `Relatorio_${safeName(m.number)}.html` });
+        }
+      } else { const c = DB.get("clients", id); docs = docsForClient(id); name = `${c.code}_${safeName(c.name)}`; }
+      if (group !== "all") docs = docs.filter((d) => docGroup(d) === group);
+      const lbl = (DL_GROUPS.find((g) => g[0] === group) || ["", "documentos"])[1];
+      await buildZip(docs, extra, `${safeName(name)}_${safeName(lbl)}.zip`.replace(/\s/g, "_"));
+    },
+    async zipDoc(did) {
+      const d = DB.get("docs", did); const fs = d.files || [];
+      if (fs.length === 1) return A.openFile(fs[0].path, fs[0].name);
+      await buildZip([d], [], `${safeName(d.title)}.zip`.replace(/\s/g, "_"));
     },
     async copyList(i) {
       const gs = A._shop || []; const txt = (i < 0 ? gs : [gs[i]]).map(listText).join("\n\n");

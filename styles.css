@@ -199,3 +199,13 @@ details.ck h3{font-size:13px;margin:10px 0 2px;color:var(--mute)}
 .card.alert-mat{border:2px solid var(--bad);background:#fff5f5}.card.alert-mat h2{color:var(--bad)}
 .shop-g{margin:14px 0 22px}.shop-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}.shop-h h2{margin:0}
 @media print{.shop-g{break-inside:avoid}}
+/* relatório da máquina */
+.rep h1{font-size:22px;margin:4px 0}.rep h2{font-size:16px;margin:18px 0 6px;border-bottom:2px solid var(--line);padding-bottom:4px}
+.rep-head{display:flex;justify-content:space-between;gap:16px;align-items:flex-start}
+.rep-serial{border:2px solid #111;border-radius:8px;padding:8px 16px;text-align:center;font-size:12px}.rep-serial b{font-size:20px}
+table.rep-t{border-collapse:collapse;width:100%;margin-bottom:8px}table.rep-t th,table.rep-t td{border:1px solid var(--line);padding:5px 8px;text-align:left;vertical-align:top;position:static;white-space:normal;font-size:13px}
+table.rep-t th{width:190px;background:#f8fafc;color:#374151}
+.rep-at{margin-bottom:12px}.rep-at-h{background:#eef2ff;padding:5px 8px;border-radius:6px 6px 0 0}
+.rep-log{font-size:12px;columns:1}
+.dlbar{background:#f8fafc;border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+@media print{.rep table.rep-t th{background:#fff}.rep-at{break-inside:avoid}}
