@@ -31,7 +31,7 @@
 
   const STAGES = [
     { key: "material", label: "Check-in de material", who: "Rafael / Victor" },
-    { key: "estrutura", label: "Estrutura", who: "Rafael" },
+    { key: "estrutura", label: "Estrutura", who: "Rafael · Promaquins" },
     { key: "eletrica", label: "Elétrica", who: "Elétrica" },
     { key: "testes", label: "Testes finais", who: "Elétrica" },
     { key: "expedicao", label: "Saída / Expedição", who: "Victor" },
@@ -53,7 +53,7 @@
   // Fases do processo: quem faz, quando começa, prazo, quando termina, checklist
   const PHASES = [
     { step: "Aguardando início", ck: "material", who: "Victor", start: "orderDate", due: "prodStart", done: "prodStart", perm: "maq.datas", next: "Iniciar produção" },
-    { step: "Montagem estrutura", ck: "estrutura", who: "Rafael", start: "prodStart", due: "structDue", done: "structDone", perm: "maq.estrutura", next: "Estrutura entregue" },
+    { step: "Montagem estrutura", ck: "estrutura", who: "Rafael · Promaquins", start: "prodStart", due: "structDue", done: "structDone", perm: "maq.estrutura", next: "Estrutura entregue" },
     { step: "Montagem elétrica", ck: "eletrica", who: "Elétrica", start: "structDone", due: "elecDue", done: "elecDone", perm: "maq.eletrica", next: "Elétrica entregue" },
     { step: "Testes", ck: "testes", who: "Elétrica", start: "elecDone", due: "", done: "testDone", perm: "maq.eletrica", next: "Testes aprovados" },
     { step: "Pronta p/ envio", ck: "expedicao", who: "Victor", start: "testDone", due: "shipDue", done: "shipDone", perm: "maq.datas", next: "Máquina enviada" },
@@ -309,7 +309,7 @@
           ${f("orderDate", "Data do pedido", "date", "maq.editar")}
           ${f("dueDate", "Prazo de entrega ao cliente", "date", "maq.editar")}
           ${f("prodStart", "Agendamento — início da produção", "date", "maq.datas")}
-          ${f("structDue", "Estrutura — prazo (Rafael)", "date", "maq.datas")}
+          ${f("structDue", "Estrutura — prazo (Promaquins)", "date", "maq.datas")}
           ${f("structDone", "Estrutura — entregue em", "date", "maq.estrutura")}
           ${f("elecDue", "Elétrica — prazo", "date", "maq.datas")}
           ${f("elecDone", "Elétrica — entregue em", "date", "maq.eletrica")}
@@ -414,8 +414,8 @@
         <button class="btn" onclick="window.print()">Imprimir</button>
       </div>
       ${setorChips()}
-      <p class="muted small">Lista do modelo ${esc(modelName(m.model))}. "Baixar material" desconta do estoque (primeiro do Granifer Cnc, depois do Rafael) e tira a máquina do cálculo de compras.</p>
-      <div class="tbl-wrap"><table><thead><tr><th>ID</th><th>Item</th><th>Setor</th><th class="r">Qtd/máq.</th><th>UN</th><th class="r">Tenho (Granifer + Rafael)</th><th>Situação</th></tr></thead>
+      <p class="muted small">Lista do modelo ${esc(modelName(m.model))}. "Baixar material" desconta do estoque (primeiro do Granifer Cnc, depois da Promaquins) e tira a máquina do cálculo de compras.</p>
+      <div class="tbl-wrap"><table><thead><tr><th>ID</th><th>Item</th><th>Setor</th><th class="r">Qtd/máq.</th><th>UN</th><th class="r">Tenho (Granifer + Promaquins)</th><th>Situação</th></tr></thead>
       <tbody>${rows.map((r) => `<tr><td>${esc(r.b.item)}</td><td>${esc(r.it.desc)}</td><td>${esc(r.it.setor || "")}</td><td class="r">${r.b.qty}</td><td>${esc(r.it.unit)}</td><td class="r">${r.have}</td><td>${m.materialOut ? badge("baixado", "mute") : r.ok ? badge("TEM", "ok") : badge("FALTA " + (num(r.b.qty) - r.have), "bad")}</td></tr>`).join("")}</tbody></table></div>`;
   }
 
@@ -427,7 +427,7 @@
     const ok = ks.filter((x) => (kit[x.it.id] || {}).ok).length;
     const grp = (set, title) => { const l = ks.filter((x) => x.it.setor === set); return l.length ? `<h3>${title}</h3><ul>${l.map(({ b, it }) => { const k = kit[it.id] || {}; return `<li class="${k.ok ? "ok" : ""}"><label><input type="checkbox" ${k.ok ? "checked" : ""} ${edit ? "" : "disabled"} onchange="A.kitCheck('${m.id}','${esc(it.id)}',this.checked)"> <b>${b.qty} ${esc(it.unit || "UN")}</b> — ${esc(it.desc)}</label><small class="muted">${k.ok ? esc(k.by || "") + " " + fmtDT(k.at) : ""}</small></li>`; }).join("")}</ul>` : ""; };
     return `<details class="ck" ${ok < ks.length && edit ? "open" : ""}>
-      <summary><b>Peças a mais e insumos que vão com a máquina</b> <span class="muted">(Rafael)</span> <span class="grow"></span> <span class="ckp">${ks.length ? `${ok}/${ks.length}` : ""}</span></summary>
+      <summary><b>Peças a mais e insumos que vão com a máquina</b> <span class="muted">(Rafael · Promaquins)</span> <span class="grow"></span> <span class="ckp">${ks.length ? `${ok}/${ks.length}` : ""}</span></summary>
       ${ks.length ? grp("PEÇAS A MAIS", "🔧 Peças a mais (chaves, suportes…)") + grp("INSUMOS", "🧴 Insumos") : `<p class="muted small">Nada cadastrado ainda. Em <a href="#/modelo/${m.model}">Modelos → ${esc(modelName(m.model))}</a>, clique em “Peças a mais” ou “Insumos” e adicione os itens.</p>`}
     </details>`;
   }
@@ -446,7 +446,7 @@
   // ======================================================
   // CONFIGURAÇÃO (dias por etapa) e FILA DE PRODUÇÃO
   // ======================================================
-  const DUR_STEPS = [["estrutura", "Estrutura e mecânica (Rafael)"], ["eletrica", "Montagem elétrica"], ["testes", "Testes"], ["envio", "Preparar envio (embalar, carregar)"]];
+  const DUR_STEPS = [["estrutura", "Estrutura e mecânica (Promaquins)"], ["eletrica", "Montagem elétrica"], ["testes", "Testes"], ["envio", "Preparar envio (embalar, carregar)"]];
   const DUR_DEF = { estrutura: 10, eletrica: 7, testes: 2, envio: 2 };
   function cfg() { const c = DB.get("meta", "config") || {}; return { workdays: c.workdays !== false, days: c.days || {} }; }
   function durOf(model, k) { const d = (cfg().days[model] || {})[k]; return d === undefined || d === "" ? DUR_DEF[k] : num(d); }
@@ -487,7 +487,7 @@
     el.innerHTML = `<div class="page-head"><div><h1>Fila de produção</h1><div class="muted small">Quem faz o quê e até quando. Calculado com os dias de cada etapa (<a href="#/config">Configuração</a>)${cfg().workdays ? ", contando só dias úteis" : ""}. A ordem segue: posição na fila → urgente → prazo do cliente.</div></div>
         ${ed && sc.length ? `<button class="btn primary" onclick="A.filaApply()">Gravar prazos previstos nas máquinas</button>` : ""}</div>
       ${!sc.length ? `<div class="card muted">Nenhuma máquina em produção. Cadastre em Máquinas ou no cadastro do cliente.</div>` : `
-      <div class="card"><h2>🔩 Fila do Rafael — estrutura e mecânica (${raf.length})</h2>
+      <div class="card"><h2>🔩 Fila da Promaquins (Rafael) — estrutura e mecânica (${raf.length})</h2>
         ${raf.length ? `<div class="tbl-wrap"><table><thead><tr><th>#</th><th>Máquina</th><th>Começa</th><th>Termina (previsto)</th><th>Prazo estrutura gravado</th><th>Checklist</th><th></th></tr></thead><tbody>${raf.map((r, i) => `<tr onclick="location.hash='#/maquina/${r.m.id}'"><td><b>${i + 1}º</b></td><td>${mq(r.m)}</td><td>${fmtD(r.sStart)}${r.m.prodStart && r.m.prodStart <= today() ? " " + badge("fazendo", "info") : ""}</td><td><b>${fmtD(r.sEnd)}</b></td><td>${r.m.structDue ? fmtD(r.m.structDue) + (r.m.structDue < r.sEnd ? " " + badge("não dá tempo", "bad") : "") : `<span class="muted">—</span>`}</td><td>${ckProgress(r.m, "estrutura")}</td><td class="nowrap">${mv(r)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">Nada na fila do Rafael.</p>`}</div>
       <div class="card"><h2>⚡ Fila da elétrica (${ele.length})</h2>
         ${ele.length ? `<div class="tbl-wrap"><table><thead><tr><th>#</th><th>Máquina</th><th>Estrutura pronta</th><th>Começa</th><th>Termina (previsto)</th></tr></thead><tbody>${ele.map((r, i) => `<tr onclick="location.hash='#/maquina/${r.m.id}'"><td><b>${i + 1}º</b></td><td>${mq(r.m)}</td><td>${fmtD(r.sEnd)}${r.sDone ? " " + badge("pronta", "ok") : ""}</td><td>${fmtD(r.eStart)}</td><td><b>${fmtD(r.eEnd)}</b></td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">Nada na fila da elétrica.</p>`}</div>
@@ -552,7 +552,7 @@
   // setores da agenda
   const AG_SET = [
     ["", "Todos"],
-    ["estrutura", "🔩 Estrutura e mecânica (Rafael)"],
+    ["estrutura", "🔩 Estrutura e mecânica (Promaquins)"],
     ["eletrica", "⚡ Elétrica e testes"],
     ["envio", "📦 Envio e prazos (Victor)"],
     ["instalacao", "🛠 Instalação"],
@@ -650,12 +650,12 @@
           <label class="row-check"><input type="radio" name="pm" ${plan.mode === "sim" ? "checked" : ""} onchange="A.plan('mode','sim')"> Simular quantidade:</label>
           ${activeModels().map((md) => `<label class="inline-num">${esc(md.name)} <input type="number" min="0" value="${num(plan.sim[md.id])}" onchange="A.planSim('${md.id}',this.value)" ${plan.mode === "sim" ? "" : "disabled"}></label>`).join("")}
         </div>
-        <p class="muted small">COMPRAR = necessário − estoque Granifer Cnc − estoque Rafael − a chegar − pedidos já abertos. Itens abaixo do estoque mínimo também aparecem.</p>
+        <p class="muted small">COMPRAR = necessário − estoque Granifer Cnc − estoque Promaquins − a chegar − pedidos já abertos. Itens abaixo do estoque mínimo também aparecem.</p>
         ${setorChips()}
         <div class="filters"><input placeholder="Buscar item ou fornecedor…" value="${esc(plan.q)}" oninput="A.plan('q',this.value,true)">
           <label class="row-check"><input type="checkbox" ${plan.onlyBuy ? "checked" : ""} onchange="A.plan('onlyBuy',this.checked)"> Só o que falta comprar</label>
           <span class="grow"></span><button class="btn" onclick="A.genPOs()">Gerar pedidos dos marcados</button></div>
-        <div class="tbl-wrap"><table><thead><tr><th><input type="checkbox" onchange="$$('.nsel').forEach(c=>c.checked=this.checked)"></th><th>ID</th><th>Item</th><th>UN</th><th class="r">Necessário</th><th class="r">Granifer Cnc</th><th class="r">Rafael</th><th class="r">A chegar</th><th class="r">Pedidos abertos</th><th class="r">COMPRAR</th><th>Fornecedor</th></tr></thead>
+        <div class="tbl-wrap"><table><thead><tr><th><input type="checkbox" onchange="$$('.nsel').forEach(c=>c.checked=this.checked)"></th><th>ID</th><th>Item</th><th>UN</th><th class="r">Necessário</th><th class="r">Granifer Cnc</th><th class="r">Promaquins</th><th class="r">A chegar</th><th class="r">Pedidos abertos</th><th class="r">COMPRAR</th><th>Fornecedor</th></tr></thead>
         <tbody>${rows.map((r) => `<tr class="${r.buy > 0 ? "buy" : ""}"><td>${r.buy > 0 ? `<input type="checkbox" class="nsel" value="${esc(r.it.id)}" data-q="${r.buy}">` : ""}</td><td>${esc(r.it.id)}</td><td>${esc(r.it.desc)}${r.belowMin ? " " + badge("abaixo do mínimo", "warn") : ""}</td><td>${esc(r.it.unit)}</td><td class="r">${r.need}</td><td class="r">${r.here}</td><td class="r">${r.raf}</td><td class="r">${r.arr}</td><td class="r">${r.po}</td><td class="r"><b>${r.buy}</b></td><td>${supCell(r.it.supplier)}</td></tr>`).join("") || `<tr><td colspan="11" class="muted">Nada para comprar.</td></tr>`}</tbody></table></div>
       </div>
       <div class="card">
@@ -708,7 +708,7 @@
       if (sq.f === "rafael") items = items.filter((i) => num(i.rafael) > 0);
       const ed = !!sq.edit;
       const cell = (i, f, ok) => ed && ok ? `<input class="num" type="number" step="any" value="${num(i[f])}" onclick="event.stopPropagation()" onchange="A.stockSet('${esc(i.id)}','${f}',this.value)">` : `<span class="${num(i[f]) ? "" : "zerotxt"}">${num(i[f])}</span>`;
-      $("#slist").innerHTML = `<div class="tbl-wrap"><table class="stock"><thead><tr><th>Item</th><th>Setor</th><th class="r">Granifer Cnc</th><th class="r">Rafael</th><th class="r">Total</th><th class="r">A chegar</th><th class="r">Mínimo</th><th>Situação</th><th>Fornecedor</th><th></th></tr></thead>
+      $("#slist").innerHTML = `<div class="tbl-wrap"><table class="stock"><thead><tr><th>Item</th><th>Setor</th><th class="r">Granifer Cnc</th><th class="r">Promaquins</th><th class="r">Total</th><th class="r">A chegar</th><th class="r">Mínimo</th><th>Situação</th><th>Fornecedor</th><th></th></tr></thead>
       <tbody>${items.map((i) => { const st = stockState(i); return `<tr class="st-${st.k}" onclick="A.itemInfo('${esc(i.id)}')">
         <td class="desc"><span class="iid">${esc(i.id)}</span> ${esc(i.desc)}<div class="small muted">${esc(i.unit || "UN")}${i.code ? " · cód. " + esc(i.code) : ""}${i.link ? ` · <a href="${esc(safeUrl(i.link))}" target="_blank" rel="noopener" onclick="event.stopPropagation()">🔗 link do produto</a>` : ""}</div></td>
         <td>${setorBadge(i.setor)}</td>
@@ -722,15 +722,15 @@
     const moves = DB.all("moves").sort((a, b) => b.at.localeCompare(a.at)).slice(0, 30);
     el.innerHTML = `
       <div class="page-head"><h1>Estoque</h1><div>${editAll ? `<button class="btn" onclick="location.hash='#/fornecedores'">🏪 Fornecedores</button> <button class="btn primary" onclick="A.editItem('')">+ Novo item</button>` : ""}</div></div>
-      <div class="kpis">${k("", all.length, "itens cadastrados")}${k("baixo", cnt.baixo, "abaixo do mínimo", "warn")}${k("zero", cnt.zero, "zerados", "bad")}${k("chegar", cnt.chegar, "itens a chegar")}${k("rafael", cnt.rafael, "itens no estoque do Rafael")}</div>
+      <div class="kpis">${k("", all.length, "itens cadastrados")}${k("baixo", cnt.baixo, "abaixo do mínimo", "warn")}${k("zero", cnt.zero, "zerados", "bad")}${k("chegar", cnt.chegar, "itens a chegar")}${k("rafael", cnt.rafael, "itens no estoque da Promaquins")}</div>
       <div class="card filters"><input placeholder="🔍 Buscar por nome, código, ID…" value="${esc(sq.q)}" oninput="A.sq('q',this.value)">
         <select onchange="A.sq('setor',this.value)">${opt("", "Todos os setores", sq.setor)}${[...new Set(DB.all("items").map((i) => i.setor).filter(Boolean))].map((s) => opt(s, s.charAt(0) + s.slice(1).toLowerCase(), sq.setor)).join("")}</select>
         <select onchange="A.sq('forn',this.value)">${opt("", "Todos os fornecedores", sq.forn)}${opt("_sem", `Sem fornecedor (${cnt.semforn})`, sq.forn)}${sups.map((s) => opt(s, s, sq.forn)).join("")}</select>
         <span class="grow"></span>
         ${editAll || editRaf ? `<button class="btn ${sq.edit ? "primary" : ""}" onclick="A.sq('edit',!A._sqEdit(),1)">${sq.edit ? "✔ Terminar edição" : "✏️ Editar quantidades"}</button>` : ""}</div>
-      ${sq.edit ? `<p class="hint">${editRaf && !editAll ? "Você pode mudar a coluna “Rafael” (o seu estoque)." : "Mude os números direto na tabela. Cada alteração fica registrada nas movimentações."}</p>` : ""}
+      ${sq.edit ? `<p class="hint">${editRaf && !editAll ? "Você pode mudar a coluna “Promaquins” (o seu estoque)." : "Mude os números direto na tabela. Cada alteração fica registrada nas movimentações."}</p>` : ""}
       <div class="card" id="slist"></div>
-      <div class="card"><h2>Últimas movimentações</h2>${moves.length ? `<div class="tbl-wrap"><table><thead><tr><th>Quando</th><th>Quem</th><th>Item</th><th>Onde</th><th class="r">Qtd</th><th>Motivo</th></tr></thead><tbody>${moves.map((mv) => `<tr><td>${fmtDT(mv.at)}</td><td>${esc(mv.user)}</td><td>${esc(itemDesc(mv.item))}</td><td>${mv.where === "rafael" ? "Rafael" : mv.where === "arriving" ? "A chegar" : mv.where === "min" ? "Mínimo" : "Granifer Cnc"}</td><td class="r">${mv.qty > 0 ? "+" : ""}${mv.qty}</td><td>${esc(mv.reason)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">Nenhuma ainda.</p>`}</div>`;
+      <div class="card"><h2>Últimas movimentações</h2>${moves.length ? `<div class="tbl-wrap"><table><thead><tr><th>Quando</th><th>Quem</th><th>Item</th><th>Onde</th><th class="r">Qtd</th><th>Motivo</th></tr></thead><tbody>${moves.map((mv) => `<tr><td>${fmtDT(mv.at)}</td><td>${esc(mv.user)}</td><td>${esc(itemDesc(mv.item))}</td><td>${mv.where === "rafael" ? "Promaquins" : mv.where === "arriving" ? "A chegar" : mv.where === "min" ? "Mínimo" : "Granifer Cnc"}</td><td class="r">${mv.qty > 0 ? "+" : ""}${mv.qty}</td><td>${esc(mv.reason)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">Nenhuma ainda.</p>`}</div>`;
     A._drawS = draw; draw();
   }
   const setorBadge = (s) => s ? `<span class="badge ${/EL[EÉ]TRICA/.test(s) ? "info" : /ESTRUTURA/.test(s) ? "warn" : /PE[ÇC]AS/.test(s) ? "ok" : /INSUMO/.test(s) ? "pur" : "mute"}">${esc(s.charAt(0) + s.slice(1).toLowerCase())}</span>` : "";
@@ -872,7 +872,7 @@
       <div class="card"><h2>O que cada perfil pode fazer</h2><ul class="list">
         <li><b>Administrador</b> — tudo: modelos, listas de material, checklists, usuários, backup.</li>
         <li><b>Compras / Planejamento</b> (Victor) — lista de compras e pedidos, estoque, clientes, cadastro de máquinas, agendamento da máquina, prazos, entrega da estrutura, entrega da elétrica, envio e instalação; marca todos os checklists.</li>
-        <li><b>Estrutura e mecânica</b> (Rafael) — vê máquinas, listas, fila e agenda; marca checklist de material, estrutura e peças a mais; informa entrega da estrutura; cuida do estoque do Rafael; edita a lista de estrutura, mecânica e peças a mais; envia projetos.</li>
+        <li><b>Estrutura e mecânica</b> (Rafael · Promaquins) — vê máquinas, listas, fila e agenda; marca checklist de material, estrutura e peças a mais; informa entrega da estrutura; cuida do estoque da Promaquins; edita a lista de estrutura, mecânica e peças a mais; envia projetos.</li>
         <li><b>Montagem elétrica</b> — checklists de elétrica e testes; datas de elétrica/testes.</li>
         <li><b>Instalação</b> — checklists de saída e instalação; agenda e conclusão da instalação.</li>
         <li><b>Somente consulta</b> — vê tudo, não altera.</li></ul>
@@ -1566,7 +1566,7 @@
     planSim(model, v) { plan.sim[model] = num(v); route(); },
     poF(v) { poFilter = v; route(); },
     exportNeeds() {
-      const rows = [["ID", "Item", "UN", "Necessário", "Granifer Cnc", "Rafael", "A chegar", "Pedidos abertos", "Comprar", "Fornecedor"]].concat(computeNeeds(plan.mode).map((r) => [r.it.id, r.it.desc, r.it.unit, r.need, r.here, r.raf, r.arr, r.po, r.buy, r.it.supplier || ""]));
+      const rows = [["ID", "Item", "UN", "Necessário", "Granifer Cnc", "Promaquins", "A chegar", "Pedidos abertos", "Comprar", "Fornecedor"]].concat(computeNeeds(plan.mode).map((r) => [r.it.id, r.it.desc, r.it.unit, r.need, r.here, r.raf, r.arr, r.po, r.buy, r.it.supplier || ""]));
       downloadFile(`lista_compras_${today()}.csv`, csv(rows), "text/csv");
     },
     newPO(item, qty) { modal(poForm({ item, qty, status: "A pedir" })); },
@@ -1628,7 +1628,7 @@
       const pos = DB.all("purchases").filter((p) => p.item === id).sort((a, b) => (b.orderDate || "").localeCompare(a.orderDate || "")).slice(0, 5);
       modal(`<h2><span class="iid">${esc(i.id)}</span> ${esc(i.desc)}</h2>
         <p>${setorBadge(i.setor)} ${badge(st.label, st.cls)} <span class="muted small">${esc(i.unit || "UN")}${i.code ? " · cód. " + esc(i.code) : ""}</span></p>
-        <div class="kpis small4"><div class="kpi"><b>${num(i.stock)}</b><span>Granifer Cnc</span></div><div class="kpi"><b>${num(i.rafael)}</b><span>Rafael</span></div><div class="kpi"><b>${num(i.arriving)}</b><span>a chegar</span></div><div class="kpi"><b>${num(i.min)}</b><span>mínimo</span></div></div>
+        <div class="kpis small4"><div class="kpi"><b>${num(i.stock)}</b><span>Granifer Cnc</span></div><div class="kpi"><b>${num(i.rafael)}</b><span>Promaquins</span></div><div class="kpi"><b>${num(i.arriving)}</b><span>a chegar</span></div><div class="kpi"><b>${num(i.min)}</b><span>mínimo</span></div></div>
         <p><b>Fornecedor:</b> ${supCell(i.supplier)}</p>
         ${i.link ? `<p><b>Link do produto:</b> <a href="${esc(safeUrl(i.link))}" target="_blank" rel="noopener">${esc(i.link)}</a></p>` : ""}
         ${boms.length ? `<p><b>Usado em:</b> ${boms.map((b) => `${modelName(b.model)} (${b.qty} por máquina)`).join(" · ")}</p>` : ""}
@@ -1691,8 +1691,8 @@
     },
     moveItem(id) {
       const it = DB.get("items", id), all = can("estoque");
-      modal(`<form onsubmit="A.saveMove(event,'${esc(id)}')"><h2>Movimentar</h2><p><b>${esc(it.desc)}</b><br>Granifer Cnc: ${num(it.stock)} · Rafael: ${num(it.rafael)}</p>
-        <label>Tipo<select name="type">${all ? opt("in", "Entrada no estoque Granifer Cnc") + opt("out", "Saída do estoque Granifer Cnc") : ""}${opt("toraf", "Transferir Granifer Cnc → Rafael")}${opt("fromraf", "Devolver Rafael → Granifer Cnc")}${opt("rafuse", "Rafael usou / consumiu")}</select></label>
+      modal(`<form onsubmit="A.saveMove(event,'${esc(id)}')"><h2>Movimentar</h2><p><b>${esc(it.desc)}</b><br>Granifer Cnc: ${num(it.stock)} · Promaquins: ${num(it.rafael)}</p>
+        <label>Tipo<select name="type">${all ? opt("in", "Entrada no estoque Granifer Cnc") + opt("out", "Saída do estoque Granifer Cnc") : ""}${opt("toraf", "Transferir Granifer Cnc → Promaquins")}${opt("fromraf", "Devolver Promaquins → Granifer Cnc")}${opt("rafuse", "Promaquins usou / consumiu")}</select></label>
         <label>Quantidade<input type="number" step="any" name="qty" required></label><label>Motivo / máquina<input name="reason"></label>
         <div class="row-actions"><span class="grow"></span><button type="button" class="btn" onclick="A.close()">Cancelar</button><button class="btn primary">Confirmar</button></div></form>`);
     },
@@ -1702,9 +1702,9 @@
       const add = (where, qty, why) => mv.push({ id: DB.uid(), at: new Date().toISOString(), user: DB.user.name, item: id, where, qty, reason: why });
       if (t === "in") { it.stock = num(it.stock) + q; add("aqui", q, r || "Entrada"); }
       if (t === "out") { it.stock = num(it.stock) - q; add("aqui", -q, r || "Saída"); }
-      if (t === "toraf") { it.stock = num(it.stock) - q; it.rafael = num(it.rafael) + q; add("aqui", -q, r || "Transferido p/ Rafael"); add("rafael", q, r || "Recebido do estoque"); }
-      if (t === "fromraf") { it.stock = num(it.stock) + q; it.rafael = num(it.rafael) - q; add("rafael", -q, r || "Devolvido ao estoque"); add("aqui", q, r || "Devolução do Rafael"); }
-      if (t === "rafuse") { it.rafael = num(it.rafael) - q; add("rafael", -q, r || "Consumido pelo Rafael"); }
+      if (t === "toraf") { it.stock = num(it.stock) - q; it.rafael = num(it.rafael) + q; add("aqui", -q, r || "Transferido p/ Promaquins"); add("rafael", q, r || "Recebido do estoque"); }
+      if (t === "fromraf") { it.stock = num(it.stock) + q; it.rafael = num(it.rafael) - q; add("rafael", -q, r || "Devolvido ao estoque"); add("aqui", q, r || "Devolução da Promaquins"); }
+      if (t === "rafuse") { it.rafael = num(it.rafael) - q; add("rafael", -q, r || "Consumido pela Promaquins"); }
       await DB.put("items", it); await DB.putMany("moves", mv); closeModal(); toast("Movimentação registrada"); route();
     },
     editItem(id, preset) {
@@ -1832,7 +1832,7 @@
     exportCSV(coll) {
       let rows;
       if (coll === "machines") rows = [["Número", "Modelo", "Série", "Nº cliente", "Cliente", "Etapa", "Pedido", "Prazo cliente", "Início produção", "Estrutura prazo", "Estrutura entregue", "Elétrica prazo", "Elétrica entregue", "Testes", "Envio previsto", "Envio", "Instalação", "Instalada", "NF", "Obs"]].concat(machines().map((m) => [m.number, modelName(m.model), m.serial, clientCode(m.client), clientName(m.client), stepOf(m), fmtD(m.orderDate), fmtD(m.dueDate), fmtD(m.prodStart), fmtD(m.structDue), fmtD(m.structDone), fmtD(m.elecDue), fmtD(m.elecDone), fmtD(m.testDone), fmtD(m.shipDue), fmtD(m.shipDone), fmtD(m.installDate), fmtD(m.installDone), m.invoice, m.notes]));
-      else if (coll === "items") rows = [["ID", "Descrição", "Setor", "UN", "Granifer Cnc", "Rafael", "Total", "A chegar", "Mínimo", "Fornecedor", "Código", "Link"]].concat(DB.all("items").map((i) => [i.id, i.desc, i.setor, i.unit, i.stock, i.rafael, num(i.stock) + num(i.rafael), i.arriving, i.min, i.supplier, i.code, i.link]));
+      else if (coll === "items") rows = [["ID", "Descrição", "Setor", "UN", "Granifer Cnc", "Promaquins", "Total", "A chegar", "Mínimo", "Fornecedor", "Código", "Link"]].concat(DB.all("items").map((i) => [i.id, i.desc, i.setor, i.unit, i.stock, i.rafael, num(i.stock) + num(i.rafael), i.arriving, i.min, i.supplier, i.code, i.link]));
       else if (coll === "bom") rows = [["Modelo", "ID", "Item", "Qtd por máquina"]].concat(DB.all("bom").map((b) => [modelName(b.model), b.item, itemDesc(b.item), b.qty]));
       else if (coll === "suppliers") rows = [["Nome", "Tipo", "Contato", "Telefone", "WhatsApp", "E-mail", "Site", "CNPJ", "Cidade", "Prazo/pagamento", "Observações"]].concat(DB.all("suppliers").map((x) => [x.name, x.type, x.contact, x.phone, x.whatsapp, x.email, x.site, x.doc, x.city, x.terms, x.notes]));
       else if (coll === "purchases") rows = [["Nº", "Item", "Qtd", "Fornecedor", "Status", "Pedido em", "Previsão", "Recebido", "Valor unit."]].concat(DB.all("purchases").map((p) => [p.number, itemDesc(p.item), p.qty, p.supplier, p.status, fmtD(p.orderDate), fmtD(p.eta), fmtD(p.receivedDate), p.price]));
