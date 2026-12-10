@@ -1,10 +1,10 @@
 // ============================================================
 // CONFIGURAÇÃO DO SITE
-// Cole a "Publishable key" (sb_publishable_...) entre as aspas
-// da linha SUPABASE_ANON_KEY abaixo e salve o arquivo.
+// Projeto Supabase: rbi-cnc (organização granifer cnc)
+// Chave pública (publishable) — pode ficar no site.
 // ============================================================
 window.RBI_CONFIG = {
   SUPABASE_URL: "https://qzeyomgcxqteyssztufk.supabase.co",
-  SUPABASE_ANON_KEY: "COLE_AQUI_A_PUBLISHABLE_KEY",
+  SUPABASE_ANON_KEY: "sb_publishable_WCwkirvV9uFWRplGPVXiuw_XmB4L23U",
   EMPRESA: "RBI CNC",
 };
