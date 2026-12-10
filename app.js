@@ -150,7 +150,7 @@
     const p = page || "painel";
     renderShell(p);
     const main = $("#main");
-    const views = { processo: vProcesso, painel: vPainel, maquinas: vMaquinas, maquina: vMaquina, agenda: vAgenda, compras: vCompras, estoque: vEstoque, fornecedores: vFornecedores, clientes: vClientes, cliente: vCliente, documentos: vDocumentos, manutencoes: vManutencoes, modelos: vModelos, modelo: vModelo, usuarios: vUsuarios, backup: vBackup, etiqueta: vEtiqueta, fila: vFila, config: vConfig };
+    const views = { processo: vProcesso, painel: vPainel, maquinas: vMaquinas, maquina: vMaquina, agenda: vAgenda, compras: vCompras, estoque: vEstoque, fornecedores: vFornecedores, clientes: vClientes, cliente: vCliente, documentos: vDocumentos, manutencoes: vManutencoes, modelos: vModelos, modelo: vModelo, usuarios: vUsuarios, backup: vBackup, etiqueta: vEtiqueta, listacompra: vListaCompra, fila: vFila, config: vConfig };
     const nav = NAV.find((n) => n.h === p);
     if (nav && !nav.show()) { main.innerHTML = `<div class="card">Sem permissão para esta área.</div>`; return; }
     const y = window.scrollY, key = p + "/" + (id || "");
@@ -472,7 +472,7 @@
     if (!al.length) return "";
     const tot = {}; al.forEach((a) => a.falta.forEach((f) => (tot[f.item] = (tot[f.item] || 0) + f.qty)));
     return `<div class="card alert-mat"><div class="page-head"><h2>⚠️ ${al.length} máquina(s) para produzir sem material — comprar ${Object.keys(tot).length} item(ns)</h2>
-      <button class="btn primary" onclick="A.buyMissing()">Gerar pedidos do que falta</button></div>
+      <div><button class="btn" onclick="location.hash='#/listacompra'">📋 Lista do que comprar</button> <button class="btn primary" onclick="A.buyMissing()">Gerar pedidos do que falta</button></div></div>
       <ul class="list">${al.map((a) => `<li><a href="#/maquina/${a.m.id}"><b>${esc(a.m.number)}</b> ${modelBadge(a.m.model)} ${esc(clientName(a.m.client))}</a>
         — começa ${a.start ? fmtD(a.start) : "—"} ${a.urgent ? badge("começa em até 7 dias", "bad") : ""} · ${badge(`faltam ${a.falta.length} itens`, "bad")}${a.caminho.length ? " " + badge(`${a.caminho.length} a caminho`, "info") : ""}
         ${full ? `<details class="small"><summary class="muted">ver os ${a.falta.length} itens que faltam</summary>${a.falta.map((f) => `${esc(itemDesc(f.item))} (<b>${f.qty}</b>)`).join(" · ")}</details>` : ""}</li>`).join("")}</ul>
@@ -551,6 +551,29 @@
     await DB.put("machines", m); await DB.log(`Máquina criada (${modelName(m.model)}) no cadastro do cliente`, m.id);
     return m;
   }
+  // ---------------- lista do que comprar (separada por fornecedor) ----------------
+  function shoppingList() {
+    const q = {};
+    computeNeeds("open").filter((r) => r.buy > 0).forEach((r) => (q[r.it.id] = { qty: r.buy, po: [] }));
+    DB.all("purchases").filter((p) => p.status === "A pedir").forEach((p) => { const x = (q[p.item] = q[p.item] || { qty: 0, po: [] }); x.qty += num(p.qty); x.po.push(p.number); x.sup = x.sup || p.supplier; });
+    const groups = {};
+    Object.entries(q).forEach(([id, x]) => { const it = DB.get("items", id) || { id, desc: id }; const sup = x.sup || it.supplier || ""; (groups[sup] = groups[sup] || []).push({ it, qty: x.qty, po: x.po }); });
+    return Object.entries(groups).sort((a, b) => (a[0] ? 0 : 1) - (b[0] ? 0 : 1) || a[0].localeCompare(b[0])).map(([sup, l]) => ({ sup, list: l.sort((a, b) => a.it.desc.localeCompare(b.it.desc)) }));
+  }
+  function listText(g) {
+    return `*${CFG.EMPRESA || "Granifer Cnc"} — lista de compra${g.sup ? " · " + g.sup : ""}* (${fmtD(today())})\n` + g.list.map((x) => `• ${x.qty} ${x.it.unit || "UN"} — ${x.it.desc}${x.it.code ? " (cód. " + x.it.code + ")" : ""}`).join("\n");
+  }
+  function vListaCompra(el) {
+    const gs = shoppingList(), n = gs.reduce((a, g) => a + g.list.length, 0);
+    el.innerHTML = `<div class="noprint row-actions"><a href="#/compras" class="btn">← Compras</a><span class="grow"></span>${n ? `<button class="btn" onclick="A.copyList(-1)">Copiar tudo</button> <button class="btn primary" onclick="window.print()">Imprimir</button>` : ""}</div>
+      <div class="card printable"><div class="page-head"><div><h1>📋 Lista do que comprar</h1><div class="muted small">${esc(CFG.EMPRESA || "Granifer Cnc")} · ${fmtD(today())} · ${n} item(ns) · separada por fornecedor</div></div></div>
+      ${!n ? `<p class="muted">Nada para comprar agora. 👍</p>` : gs.map((g, gi) => { const sp = supByName(g.sup); return `<div class="shop-g"><div class="shop-h"><h2>${g.sup ? "🏪 " + esc(g.sup) : "⚠️ Sem fornecedor definido"}</h2><span class="noprint">${supLinks(sp)}</span><span class="grow"></span>
+          <span class="noprint"><button class="btn sm" onclick="A.copyList(${gi})">Copiar</button>${sp && (sp.whatsapp || sp.phone) ? ` <a class="btn sm primary" target="_blank" rel="noopener" href="https://wa.me/${brPhone(sp.whatsapp || sp.phone)}?text=${encodeURIComponent(listText(g))}">Enviar no WhatsApp</a>` : ` <a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(listText(g))}">Enviar no WhatsApp</a>`}</span></div>
+          <table><thead><tr><th style="width:28px">✓</th><th>Item</th><th class="r">Qtd</th><th>UN</th><th class="noprint">Obs.</th></tr></thead><tbody>${g.list.map((x) => `<tr><td>☐</td><td><span class="iid">${esc(x.it.id)}</span> ${esc(x.it.desc)}${x.it.code ? `<div class="small muted">cód. ${esc(x.it.code)}</div>` : ""}</td><td class="r"><b>${x.qty}</b></td><td>${esc(x.it.unit || "UN")}</td><td class="noprint small">${x.po.length ? badge("pedido " + x.po.join(", ") + " a fazer", "warn") : ""}${x.it.link ? ` <a href="${esc(safeUrl(x.it.link))}" target="_blank" rel="noopener">🔗 produto</a>` : ""}</td></tr>`).join("")}</tbody></table></div>`; }).join("")}
+      <p class="muted small noprint">A lista junta o que falta para as máquinas em aberto (estoque Granifer Cnc + Promaquins + a chegar já descontados) e os pedidos de compra que estão “A pedir”.</p></div>`;
+    A._shop = gs;
+  }
+
   // ---------------- etiqueta / romaneio ----------------
   function vEtiqueta(el, id) {
     const m = DB.get("machines", id); if (!m) return vPainel(el);
@@ -683,7 +706,7 @@
     const nOpen = Object.values(counts).reduce((a, b) => a + b, 0);
     const kp = { comprar: allNeeds.length, apedir: allPO.filter((p) => p.status === "A pedir").length, caminho: allPO.filter((p) => p.status === "Pedido").length, atras: allPO.filter((p) => p.status === "Pedido" && p.eta && p.eta < today()).length };
     el.innerHTML = `
-      <div class="page-head"><h1>Lista de compras</h1><div><button class="btn" onclick="A.exportNeeds()">Exportar CSV</button> <button class="btn primary" onclick="A.newPO()">+ Pedido de compra</button></div></div>
+      <div class="page-head"><h1>Lista de compras</h1><div><button class="btn primary" onclick="location.hash='#/listacompra'">📋 Lista do que comprar</button> <button class="btn" onclick="A.exportNeeds()">Exportar CSV</button> <button class="btn" onclick="A.newPO()">+ Pedido de compra</button></div></div>
       <div class="kpis">
         <div class="kpi ${kp.comprar ? "warn" : ""}"><b>${kp.comprar}</b><span>itens para comprar</span></div>
         <a class="kpi ${kp.apedir ? "warn" : ""}" href="javascript:A.poF('A pedir')"><b>${kp.apedir}</b><span>pedidos a fazer</span></a>
@@ -1653,6 +1676,10 @@
       }
       p.qty = got; p.status = "Recebido"; await A._receive(p); await DB.put("purchases", p);
       toast("Recebido e somado ao estoque"); route();
+    },
+    async copyList(i) {
+      const gs = A._shop || []; const txt = (i < 0 ? gs : [gs[i]]).map(listText).join("\n\n");
+      try { await navigator.clipboard.writeText(txt); toast("Lista copiada — cole no WhatsApp ou e-mail"); } catch (e) { prompt("Copie a lista:", txt); }
     },
     async buyMissing() {
       const tot = {}; materialAlerts().forEach((a) => a.falta.forEach((f) => (tot[f.item] = (tot[f.item] || 0) + f.qty)));
