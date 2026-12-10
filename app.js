@@ -15,7 +15,7 @@
   const ROLES = {
     admin: { label: "Administrador", perms: ["*"] },
     compras: { label: "Compras / Planejamento", perms: ["maq.criar", "maq.editar", "maq.datas", "maq.estrutura", "maq.eletrica", "maq.instalacao", "compras", "estoque", "estoque.rafael", "baixa", "clientes", "ck.*", "bom.estrutura", "foto", "docs", "manut"] },
-    estrutura: { label: "Estrutura e mecânica", perms: ["ck.material", "ck.estrutura", "maq.estrutura", "estoque.rafael", "bom.estrutura", "foto"] },
+    estrutura: { label: "Estrutura e mecânica", perms: ["ck.material", "ck.estrutura", "maq.estrutura", "estoque.rafael", "bom.estrutura", "foto", "docs"] },
     eletrica: { label: "Montagem elétrica", perms: ["ck.material", "ck.eletrica", "ck.testes", "maq.eletrica", "foto", "manut"] },
     instalador: { label: "Instalação", perms: ["ck.expedicao", "ck.instalacao", "maq.instalacao", "foto", "manut"] },
     leitura: { label: "Somente consulta", perms: [] },
@@ -803,13 +803,13 @@
   // ======================================================
   // DOCUMENTOS E PROJETOS
   // ======================================================
-  const DOC_TYPES = ["Manual da máquina", "Projeto 3D", "Projeto elétrico", "Desenho técnico", "Programa / software", "Contrato / proposta", "Nota fiscal", "Certificado / garantia", "Outro"];
+  const DOC_TYPES = ["Manual da máquina", "Projeto estrutura / mecânica (SolidWorks)", "Projeto 3D", "Projeto elétrico", "Desenho técnico", "Programa / software", "Contrato / proposta", "Nota fiscal", "Certificado / garantia", "Outro"];
   const fmtSize = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB");
   function fileIcon(name) {
     const ext = (name.split(".").pop() || "").toLowerCase();
     if (["pdf"].includes(ext)) return "📕";
     if (["jpg", "jpeg", "png", "webp", "gif", "heic"].includes(ext)) return "🖼";
-    if (["step", "stp", "stl", "igs", "iges", "sldprt", "sldasm", "dwg", "dxf", "skp", "f3d", "3mf", "obj"].includes(ext)) return "📐";
+    if (["step", "stp", "stl", "igs", "iges", "sldprt", "sldasm", "slddrw", "easm", "eprt", "edrw", "x_t", "dwg", "dxf", "skp", "f3d", "3mf", "obj"].includes(ext)) return "📐";
     if (["zip", "rar", "7z"].includes(ext)) return "🗜";
     if (["xls", "xlsx", "csv"].includes(ext)) return "📊";
     if (["doc", "docx", "txt"].includes(ext)) return "📄";
@@ -860,14 +860,14 @@
     const ms = machines();
     return `<form onsubmit="A.saveDoc(event,'${d.id || ""}')"><h2>${d.id ? "Documento" : "Novo documento"}</h2>
       <div class="fgrid"><label>Título<input name="title" value="${esc(d.title || "")}" required ${ed} placeholder="ex.: Projeto elétrico Slim rev. 3"></label>
-      <label>Tipo<select name="type" ${ed}>${DOC_TYPES.map((t) => opt(t, t, d.type || "Manual da máquina")).join("")}</select></label>
+      <label>Tipo<select name="type" ${ed}>${DOC_TYPES.map((t) => opt(t, t, d.type || (DB.user.role === "estrutura" ? DOC_TYPES[1] : "Manual da máquina"))).join("")}</select></label>
       <label>Modelo<select name="model" ${ed}>${opt("", "— nenhum —", d.model)}${DB.all("models").map((m) => opt(m.id, m.name, d.model)).join("")}</select></label>
       <label>Versão / revisão<input name="version" value="${esc(d.version || "")}" ${ed}></label></div>
       <label class="row-check"><input type="checkbox" name="allModel" ${d.allModel ? "checked" : ""} ${ed}> Documento padrão do modelo (aparece em todas as máquinas desse modelo)</label>
       <label>Observações<textarea name="notes" rows="2" ${ed}>${esc(d.notes || "")}</textarea></label>
       <fieldset><legend>Arquivos</legend>
         <div id="docfiles">${(d.files || []).map((f, i) => `<div class="frow"><a href="javascript:A.openFile('${esc(f.path)}','${esc(f.name).replace(/'/g, "")}')">${fileIcon(f.name)} ${esc(f.name)}</a> <span class="muted small">${fmtSize(f.size || 0)} · ${esc(f.by || "")} ${fmtD(f.at)}</span>${ed ? "" : ` <button type="button" class="btn sm ghost" onclick="A.delDocFile('${d.id}',${i})">excluir</button>`}</div>`).join("") || `<p class="muted small">Nenhum arquivo ainda.</p>`}</div>
-        ${ed ? "" : `<label class="btn">📎 Escolher arquivos (PDF, STEP, DWG, imagens, ZIP…)<input type="file" name="files" multiple hidden onchange="$('#fsel').textContent=Array.from(this.files).map(f=>f.name).join(', ')"></label> <span id="fsel" class="small muted"></span>`}
+        ${ed ? "" : `<label class="btn">📎 Escolher arquivos (PDF, DXF, JPG, SolidWorks, STEP, ZIP…)<input type="file" name="files" multiple hidden onchange="$('#fsel').textContent=Array.from(this.files).map(f=>f.name).join(', ')"></label> <span id="fsel" class="small muted"></span>`}
       </fieldset>
       <div class="fgrid">
         <fieldset><legend>Guardar nos clientes</legend><input placeholder="filtrar…" oninput="A.filterList(this,'cl')"><div class="checklist" id="cl">${cls.map((c) => `<label class="row-check"><input type="checkbox" name="cl" value="${c.id}" ${(d.clients || []).includes(c.id) ? "checked" : ""} ${ed}> <b>${esc(c.code)}</b> ${esc(c.name)}</label>`).join("") || `<span class="muted small">Nenhum cliente cadastrado.</span>`}</div></fieldset>
@@ -960,7 +960,9 @@
   async function uploadFiles(prefix, fileList) {
     const out = [];
     for (const f of Array.from(fileList || [])) {
-      const blob = f.type.startsWith("image/") && f.size > 600000 ? await compressImage(f) : f;
+      // desenhos e projetos (doc/) vão no tamanho original; só anexos de manutenção são reduzidos
+      const blob = !prefix.startsWith("doc/") && f.type.startsWith("image/") && f.size > 600000 ? await compressImage(f) : f;
+      if (DB.mode === "supabase" && blob.size > 50 * 1048576) { alert(`O arquivo "${f.name}" tem ${fmtSize(blob.size)}. O limite é 50 MB por arquivo — compacte em ZIP ou salve em partes.`); continue; }
       const safe = f.name.replace(/[^\w.\-]+/g, "_");
       const path = `${prefix}/${DB.uid()}_${safe}`;
       await DB.putPhotoBlob(path, blob);
