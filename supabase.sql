@@ -92,3 +92,9 @@ create policy "rbi arquivos trocar" on storage.objects for update to authenticat
   using (bucket_id in ('fotos', 'arquivos') and public.rbi_aprovado());
 create policy "rbi arquivos apagar" on storage.objects for delete to authenticated
   using (bucket_id in ('fotos', 'arquivos') and public.rbi_aprovado());
+
+-- Permissões (projetos novos do Supabase não liberam a tabela sozinhos)
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on table public.records to authenticated;
+revoke all on table public.records from anon;
+grant execute on function public.rbi_email(), public.rbi_aprovado(), public.rbi_admin(), public.rbi_sem_usuarios() to authenticated;
