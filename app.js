@@ -1114,7 +1114,7 @@
     const ps = DB.all("photos").filter((x) => x.machine === m.id && x.stage === stage).sort((a, b) => a.at.localeCompare(b.at));
     if (!ps.length && !canAdd) return "";
     return `<div class="photos">${ps.map((ph) => `<button class="thumb" onclick="A.viewPhoto('${ph.id}')"><img data-photo="${esc(ph.path)}" alt=""></button>`).join("")}
-      ${canAdd ? `<label class="thumb add" title="Adicionar foto">📷<span>Foto</span><input type="file" accept="image/*" multiple hidden onchange="A.addPhotos('${m.id}','${stage}',this.files)"></label>` : ""}</div>`;
+      ${canAdd ? `<label class="thumb add" title="Tirar foto com a câmera">📷<span>Câmera</span><input type="file" accept="image/*" capture="environment" hidden onchange="A.addPhotos('${m.id}','${stage}',this.files)"></label><label class="thumb add" title="Escolher fotos da galeria">🖼️<span>Galeria</span><input type="file" accept="image/*" multiple hidden onchange="A.addPhotos('${m.id}','${stage}',this.files)"></label>` : ""}</div>`;
   }
   function machinePhotos(m) {
     const ps = DB.all("photos").filter((x) => x.machine === m.id);
@@ -2070,5 +2070,6 @@
     if (n) setTimeout(() => toast(`⚠️ ${n} máquina(s) para produzir sem material — veja em Compras`, 8000), 600);
   }
 
+  document.addEventListener("click", (e) => { if (document.body.classList.contains("nav-open") && !e.target.closest(".side,.menu-btn")) document.body.classList.remove("nav-open"); });
   DB.init().then(() => { route(); warnMat(); }).catch((e) => { $("#app").innerHTML = `<div class="card err">Erro ao iniciar: ${esc(e.message)}</div>`; });
 })();
