@@ -542,46 +542,72 @@
   // AGENDA
   // ======================================================
   const EV = {
-    prodStart: { label: "Início produção", color: "#0ea5e9" },
-    structDue: { label: "Prazo estrutura", color: "#f59e0b", done: "structDone" },
-    elecDue: { label: "Prazo elétrica", color: "#eab308", done: "elecDone" },
-    shipDue: { label: "Envio previsto", color: "#8b5cf6", done: "shipDone" },
-    dueDate: { label: "Prazo cliente", color: "#ef4444", done: "shipDone" },
-    installDate: { label: "Instalação", color: "#16a34a", done: "installDone" },
+    prodStart: { label: "Início produção", color: "#0ea5e9", setor: "estrutura" },
+    structDue: { label: "Prazo estrutura", color: "#f59e0b", done: "structDone", setor: "estrutura" },
+    elecDue: { label: "Prazo elétrica", color: "#eab308", done: "elecDone", setor: "eletrica" },
+    shipDue: { label: "Envio previsto", color: "#8b5cf6", done: "shipDone", setor: "envio" },
+    dueDate: { label: "Prazo cliente", color: "#ef4444", done: "shipDone", setor: "envio" },
+    installDate: { label: "Instalação", color: "#16a34a", done: "installDone", setor: "instalacao" },
   };
+  // setores da agenda
+  const AG_SET = [
+    ["", "Todos"],
+    ["estrutura", "🔩 Estrutura e mecânica (Rafael)"],
+    ["eletrica", "⚡ Elétrica e testes"],
+    ["envio", "📦 Envio e prazos (Victor)"],
+    ["instalacao", "🛠 Instalação"],
+    ["manut", "🔧 Manutenção"],
+  ];
+  let agSet = null;
+  function agDefault() { const r = (DB.user || {}).role; return r === "estrutura" ? "estrutura" : r === "eletrica" ? "eletrica" : r === "instalador" ? "instalacao" : ""; }
   function events() {
     const out = [];
     machines().filter((m) => !m.cancelled).forEach((m) => Object.entries(EV).forEach(([k, e]) => {
-      if (m[k]) out.push({ date: m[k], label: e.label, color: e.color, m, done: e.done ? !!m[e.done] : m[k] < today(), key: k });
+      if (m[k]) out.push({ date: m[k], label: e.label, color: e.color, m, done: e.done ? !!m[e.done] : m[k] < today(), key: k, setor: e.setor });
     }));
+    machines().filter((m) => !m.cancelled && m.testDone).forEach((m) => out.push({ date: m.testDone, label: "Testes aprovados", color: "#ca8a04", m, done: true, key: "testDone", setor: "eletrica" }));
     DB.all("maint").forEach((x) => {
       const m = DB.get("machines", x.machine); if (!m) return;
-      if (x.date) out.push({ date: x.date, label: "Manutenção " + (x.type || ""), color: "#db2777", m, done: x.status === "Concluída" || x.status === "Cancelada", key: "maint" });
-      if (x.nextDate) out.push({ date: x.nextDate, label: "Próxima preventiva", color: "#f472b6", m, done: DB.all("maint").some((y) => y.machine === x.machine && y.date >= x.nextDate && y.id !== x.id), key: "maintNext" });
+      if (x.date) out.push({ date: x.date, label: "Manutenção " + (x.type || ""), color: "#db2777", m, done: x.status === "Concluída" || x.status === "Cancelada", key: "maint", setor: "manut" });
+      if (x.nextDate) out.push({ date: x.nextDate, label: "Próxima preventiva", color: "#f472b6", m, done: DB.all("maint").some((y) => y.machine === x.machine && y.date >= x.nextDate && y.id !== x.id), key: "maintNext", setor: "manut" });
     });
     return out;
   }
   let calMonth = today().slice(0, 7);
+  // dias de trabalho previstos (fila de produção) de cada máquina
+  function workPeriods(set) {
+    const out = [], t = today();
+    schedule().forEach((r) => {
+      const add = (a, b, label, color) => { if (!a || !b) return; let d = a; for (let i = 0; i < 120 && d < b; i++) { const wd = new Date(d + "T12:00:00").getDay(); if (!cfg().workdays || (wd !== 0 && wd !== 6)) out.push({ date: d, label, color, m: r.m, done: d < t, key: "work", setor: set, period: true }); d = addDays(d, 1); } };
+      if (set === "estrutura" && !r.sDone) add(r.sStart, r.sEnd, "Montando estrutura", "#f59e0b");
+      if (set === "eletrica" && !r.eDone) add(r.eStart, r.eEnd, "Montando elétrica", "#eab308");
+    });
+    return out;
+  }
   function vAgenda(el) {
+    if (agSet === null) agSet = agDefault();
     const [y, mo] = calMonth.split("-").map(Number);
     const first = new Date(y, mo - 1, 1), start = new Date(first);
     start.setDate(1 - ((first.getDay() + 6) % 7));
-    const evs = events();
+    const all = events();
+    const evs = agSet ? all.filter((e) => e.setor === agSet).concat(workPeriods(agSet)) : all;
+    const cnt = (k) => all.filter((e) => e.setor === k && !e.done && e.date >= today()).length;
     let cells = "";
     for (let i = 0; i < 42; i++) {
       const d = new Date(start); d.setDate(start.getDate() + i);
       const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
       const de = evs.filter((e) => e.date === iso);
-      cells += `<div class="cal-d ${d.getMonth() !== mo - 1 ? "out" : ""} ${iso === today() ? "today" : ""}"><span class="n">${d.getDate()}</span>${de.map((e) => `<a href="#/maquina/${e.m.id}" class="ev ${e.done ? "done" : ""}" style="border-color:${e.color}" title="${esc(e.label + " · " + e.m.number + " · " + clientName(e.m.client))}">${esc(e.label)} · ${esc(e.m.number)}</a>`).join("")}</div>`;
+      cells += `<div class="cal-d ${d.getMonth() !== mo - 1 ? "out" : ""} ${iso === today() ? "today" : ""}"><span class="n">${d.getDate()}</span>${de.map((e) => `<a href="#/maquina/${e.m.id}" class="ev ${e.done ? "done" : ""} ${e.period ? "per" : ""}" style="border-color:${e.color}${e.period ? ";background:" + e.color + "22" : ""}" title="${esc(e.label + " · " + e.m.number + " · " + clientName(e.m.client))}">${e.period ? esc(e.m.number + " · " + (clientName(e.m.client) || modelName(e.m.model))) : esc(e.label) + " · " + esc(e.m.number)}</a>`).join("")}</div>`;
     }
     const t = today();
-    const upcoming = evs.filter((e) => e.date >= t && !e.done).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 40);
+    const upcoming = evs.filter((e) => e.date >= t && !e.done && !e.period).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 40);
     el.innerHTML = `
-      <div class="page-head"><h1>Agenda</h1><div class="legend">${Object.values(EV).concat([{ label: "Manutenção", color: "#db2777" }, { label: "Próxima preventiva", color: "#f472b6" }]).map((e) => `<span><i style="background:${e.color}"></i>${e.label}</span>`).join("")}</div></div>
+      <div class="page-head"><h1>Agenda${agSet ? " — " + esc(AG_SET.find((x) => x[0] === agSet)[1].replace(/^\S+\s/, "")) : ""}</h1><div class="legend">${Object.values(EV).filter((e) => !agSet || e.setor === agSet).concat(!agSet || agSet === "manut" ? [{ label: "Manutenção", color: "#db2777" }, { label: "Próxima preventiva", color: "#f472b6" }] : []).concat(agSet === "estrutura" || agSet === "eletrica" ? [{ label: "Dias de montagem (previsto pela fila)", color: "#f59e0b55" }] : []).map((e) => `<span><i style="background:${e.color}"></i>${e.label}</span>`).join("")}</div></div>
+      <div class="seg chips agtabs">${AG_SET.map(([k, l]) => `<button class="${agSet === k ? "on" : ""}" onclick="A.agSet('${k}')">${l}${k && cnt(k) ? ` <span class="navcount">${cnt(k)}</span>` : ""}</button>`).join("")}</div>
       <div class="card">
         <div class="cal-head"><button class="btn" onclick="A.cal(-1)">‹</button><h2>${first.toLocaleDateString("pt-BR", { month: "long", year: "numeric" })}</h2><button class="btn" onclick="A.cal(1)">›</button><button class="btn ghost" onclick="A.cal(0)">Hoje</button></div>
         <div class="cal"><div class="cal-w">Seg</div><div class="cal-w">Ter</div><div class="cal-w">Qua</div><div class="cal-w">Qui</div><div class="cal-w">Sex</div><div class="cal-w">Sáb</div><div class="cal-w">Dom</div>${cells}</div>
-        <p class="muted small">As datas vêm de cada máquina (aba Dados e prazos). Riscado = já concluído.</p>
+        <p class="muted small">As datas vêm de cada máquina (aba Dados e prazos). Riscado = já concluído.${agSet === "estrutura" || agSet === "eletrica" ? " As faixas claras são os dias de montagem previstos na <a href=\"#/fila\">Fila de produção</a>." : ""}</p>
       </div>
       <div class="card"><h2>Próximos compromissos</h2>${upcoming.length ? `<div class="tbl-wrap"><table><thead><tr><th>Data</th><th>O quê</th><th>Máquina</th><th>Cliente</th><th>Faltam</th></tr></thead><tbody>${upcoming.map((e) => `<tr onclick="location.hash='#/maquina/${e.m.id}'"><td>${fmtD(e.date)}</td><td><span class="dot" style="background:${e.color}"></span>${esc(e.label)}</td><td>${esc(e.m.number)} ${modelBadge(e.m.model)}</td><td>${esc(clientName(e.m.client))}</td><td>${daysBetween(t, e.date)} dias</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">Nada pendente.</p>`}</div>`;
   }
@@ -1525,6 +1551,7 @@
     },
 
     // agenda
+    agSet(k) { agSet = k; route(); },
     cal(d) {
       if (d === 0) calMonth = today().slice(0, 7);
       else { const [y, m] = calMonth.split("-").map(Number); const x = new Date(y, m - 1 + d, 1); calMonth = `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}`; }

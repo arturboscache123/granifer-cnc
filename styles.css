@@ -193,3 +193,5 @@ a.ico{text-decoration:none;font-size:15px;margin-left:4px}
 .supinfo{display:grid;gap:6px;margin-bottom:10px}
 .badge.pur{background:#f3e8ff;color:#7e22ce}
 details.ck h3{font-size:13px;margin:10px 0 2px;color:var(--mute)}
+.agtabs{margin:0 0 12px}.agtabs .navcount{margin-left:4px}
+.ev.per{border-left-style:dashed}
