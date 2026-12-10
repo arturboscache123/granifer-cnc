@@ -6,5 +6,5 @@
 window.RBI_CONFIG = {
   SUPABASE_URL: "https://qzeyomgcxqteyssztufk.supabase.co",
   SUPABASE_ANON_KEY: "sb_publishable_WCwkirvV9uFWRplGPVXiuw_XmB4L23U",
-  EMPRESA: "RBI CNC",
+  EMPRESA: "Granifer Cnc",
 };

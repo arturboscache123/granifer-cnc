@@ -1,4 +1,4 @@
-// RBI CNC — aplicação principal
+// Granifer Cnc — aplicação principal
 (function () {
   const CFG = window.RBI_CONFIG || {};
   const $ = (s, r = document) => r.querySelector(s);
@@ -162,7 +162,7 @@
     $("#app").innerHTML = `
       <header class="top">
         <button class="menu-btn" onclick="document.body.classList.toggle('nav-open')">☰</button>
-        <div class="brand">${esc(CFG.EMPRESA || "RBI CNC")}<small>Produção · Compras · Instalação</small></div>
+        <div class="brand">${esc(CFG.EMPRESA || "Granifer Cnc")}<small>Produção · Compras · Instalação</small></div>
         <div class="who">
           ${DB.mode === "local" ? `<span class="badge warn" title="Os dados ficam só neste navegador. Configure o Supabase para compartilhar.">modo local</span>` : `<button class="btn ghost sm" onclick="A.refresh()">⟳ Atualizar</button>`}
           <span>${esc(u.name)} · <em>${esc((ROLES[u.role] || {}).label || u.role)}</em></span>
@@ -179,7 +179,7 @@
     const sb = DB.mode === "supabase";
     $("#app").innerHTML = `
       <div class="login-wrap"><form class="card login" onsubmit="A.doLogin(event)">
-        <h1>${esc(CFG.EMPRESA || "RBI CNC")}</h1>
+        <h1>${esc(CFG.EMPRESA || "Granifer Cnc")}</h1>
         <p class="muted">Controle de produção, compras e instalação das máquinas</p>
         <label>${sb ? "E-mail" : "Usuário"}<input name="login" autocomplete="username" required></label>
         <label>Senha<input name="pass" type="password" autocomplete="current-password" required></label>
@@ -436,7 +436,7 @@
     el.innerHTML = `
       <div class="noprint row-actions"><a href="#/maquina/${m.id}" class="btn">← Voltar</a><span class="grow"></span><button class="btn primary" onclick="window.print()">Imprimir</button></div>
       <div class="label-print">
-        <div class="lbl-head"><div><div class="lbl-co">${esc(CFG.EMPRESA || "RBI CNC")}</div><div>Romaneio de envio</div></div>
+        <div class="lbl-head"><div><div class="lbl-co">${esc(CFG.EMPRESA || "Granifer Cnc")}</div><div>Romaneio de envio</div></div>
           <div class="lbl-big">${esc(c.code || "SEM CLIENTE")}</div></div>
         <table class="lbl">
           <tr><th>Máquina</th><td><b>${esc(m.number)}</b> — ${esc(modelName(m.model))}</td><th>Nº série</th><td>${esc(m.serial || "")}</td></tr>
@@ -1182,7 +1182,7 @@
     async newMachine() {
       const y = new Date().getFullYear();
       const seq = (DB.get("meta", "counters") || {}).machine || 0;
-      const m = { number: `RBI-${y}-${String(seq + 1).padStart(3, "0")}`, model: (activeModels()[0] || {}).id, orderDate: today(), priority: "normal" };
+      const m = { number: `GC-${y}-${String(seq + 1).padStart(3, "0")}`, model: (activeModels()[0] || {}).id, orderDate: today(), priority: "normal" };
       modal(`<h2>Nova máquina</h2>${machineForm(m)}`);
       $("#modal .row-actions").insertAdjacentHTML("beforeend", `<button type="button" class="btn" onclick="A.close()">Cancelar</button>`);
     },
