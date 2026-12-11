@@ -14,7 +14,7 @@
   // ---------------- papéis e permissões ----------------
   const ROLES = {
     admin: { label: "Administrador", perms: ["*"] },
-    compras: { label: "Compras / Planejamento", perms: ["maq.criar", "maq.editar", "maq.datas", "maq.estrutura", "maq.eletrica", "maq.instalacao", "compras", "estoque", "estoque.rafael", "baixa", "clientes", "ck.*", "bom.estrutura", "foto", "docs", "manut"] },
+    compras: { label: "Gerente / Diretor (compras e planejamento)", perms: ["maq.*", "compras", "estoque", "estoque.rafael", "baixa", "clientes", "ck.*", "bom.estrutura", "foto", "docs", "manut"] },
     estrutura: { label: "Estrutura e mecânica", perms: ["ck.material", "ck.estrutura", "maq.estrutura", "estoque.rafael", "bom.estrutura", "foto", "docs"] },
     eletrica: { label: "Montagem elétrica", perms: ["ck.material", "ck.eletrica", "ck.testes", "maq.eletrica", "foto", "manut"] },
     instalador: { label: "Instalação", perms: ["ck.expedicao", "ck.instalacao", "maq.instalacao", "foto", "manut"] },
@@ -131,6 +131,7 @@
     { h: "painel", label: "Painel", icon: "◧", show: () => true },
     { h: "processo", label: "Processo / Status", icon: "➜", show: () => true },
     { h: "fila", label: "Fila de produção", icon: "⏱", show: () => true },
+    { h: "saida", label: "Fila de saída", icon: "🚚", show: () => true },
     { h: "maquinas", label: "Máquinas", icon: "⚙", show: () => true },
     { h: "agenda", label: "Agenda", icon: "▦", show: () => true },
     { h: "compras", label: "Compras", icon: "🛒", show: () => can("compras"), count: () => materialAlerts().filter((a) => a.falta.length).length },
@@ -150,7 +151,7 @@
     const p = page || "painel";
     renderShell(p);
     const main = $("#main");
-    const views = { processo: vProcesso, painel: vPainel, maquinas: vMaquinas, maquina: vMaquina, agenda: vAgenda, compras: vCompras, estoque: vEstoque, fornecedores: vFornecedores, clientes: vClientes, cliente: vCliente, documentos: vDocumentos, manutencoes: vManutencoes, modelos: vModelos, modelo: vModelo, usuarios: vUsuarios, backup: vBackup, etiqueta: vEtiqueta, listacompra: vListaCompra, relatorio: vRelatorio, fila: vFila, config: vConfig };
+    const views = { processo: vProcesso, painel: vPainel, maquinas: vMaquinas, maquina: vMaquina, agenda: vAgenda, compras: vCompras, estoque: vEstoque, fornecedores: vFornecedores, clientes: vClientes, cliente: vCliente, documentos: vDocumentos, manutencoes: vManutencoes, modelos: vModelos, modelo: vModelo, usuarios: vUsuarios, backup: vBackup, etiqueta: vEtiqueta, listacompra: vListaCompra, relatorio: vRelatorio, fila: vFila, config: vConfig, saida: vSaida, relcompras: vRelCompras };
     const nav = NAV.find((n) => n.h === p);
     if (nav && !nav.show()) { main.innerHTML = `<div class="card">Sem permissão para esta área.</div>`; return; }
     const y = window.scrollY, key = p + "/" + (id || "");
@@ -533,6 +534,54 @@
       <div class="card"><h2>📦 Previsão de entrega × prazo do cliente</h2>
         <div class="tbl-wrap"><table><thead><tr><th>#</th><th>Máquina</th><th>Estrutura</th><th>Elétrica</th><th>Testes</th><th>Pronta p/ envio</th><th>Prazo cliente</th><th>Situação</th></tr></thead><tbody>${sc.map((r) => `<tr class="${r.slack != null && r.slack < 0 ? "late" : ""}" onclick="location.hash='#/maquina/${r.m.id}'"><td>${r.pos}º</td><td>${mq(r.m)}</td><td>${fmtD(r.sEnd)}${r.sDone ? " ✔" : ""}</td><td>${fmtD(r.eEnd)}${r.eDone ? " ✔" : ""}</td><td>${fmtD(r.tEnd)}${r.m.testDone ? " ✔" : ""}</td><td><b>${fmtD(r.ready)}</b></td><td>${fmtD(r.m.dueDate) || "—"}</td><td>${slackBadge(r.slack)}</td></tr>`).join("")}</tbody></table></div></div>`}`;
   }
+  // ---------------- fila de saída ----------------
+  function vSaida(el) {
+    const sc = schedule(), ed = can("maq.datas"), t = today();
+    const semMat = new Set(materialAlerts().filter((a) => a.falta.length).map((a) => a.m.id));
+    const out = machines().filter((m) => m.shipDone && !m.cancelled).sort((a, b) => b.shipDone.localeCompare(a.shipDone)).slice(0, 15);
+    const late = sc.filter((r) => { const d = r.m.shipDue || r.ready; return (r.m.dueDate && d > r.m.dueDate) || (r.m.shipDue && r.m.shipDue < t); }).length;
+    const row = (r, i) => {
+      const m = r.m, c = DB.get("clients", m.client) || {}, saida = m.shipDue || r.ready;
+      const dl = daysBetween(t, saida), atras = m.dueDate && saida > m.dueDate;
+      return `<div class="sd ${atras || (m.shipDue && m.shipDue < t) ? "late" : ""}">
+        <div class="sd-n">${i + 1}º${ed ? `<div class="noprint"><button class="btn sm ghost" title="Subir" onclick="A.filaMove('${m.id}',-1)">▲</button><button class="btn sm ghost" title="Descer" onclick="A.filaMove('${m.id}',1)">▼</button></div>` : ""}</div>
+        <div class="sd-c"><a href="#/cliente/${esc(m.client || "")}"><b>${esc(c.code || "")} ${esc(c.name || "Sem cliente")}</b></a><div class="small muted">${esc([c.city, c.uf].filter(Boolean).join(" / "))}</div>
+          <div><a href="#/maquina/${m.id}">${esc(m.number)}</a> ${modelBadge(m.model)}${m.priority === "alta" ? " " + badge("urgente", "bad") : ""}${semMat.has(m.id) ? " " + badge("falta material", "bad") : ""} <span class="small muted">· ${esc(stepOf(m))}</span></div></div>
+        <div class="sd-d"><span class="small muted">Sai dia</span>${ed ? `<input type="date" value="${esc(saida)}" onchange="A.setMDate('${m.id}','shipDue',this.value)">` : `<b>${fmtD(saida)}</b>`}
+          <span class="small ${m.shipDue ? "muted" : "warn-t"}">${m.shipDue ? (dl < 0 ? `passou ${-dl} dia(s)` : dl === 0 ? "hoje" : `em ${dl} dia(s)`) : "previsão da fila"}</span></div>
+        <div class="sd-d"><span class="small muted">Prazo do cliente</span>${ed ? `<input type="date" value="${esc(m.dueDate || "")}" onchange="A.setMDate('${m.id}','dueDate',this.value)">` : `<b>${fmtD(m.dueDate) || "—"}</b>`}
+          ${m.dueDate ? (atras ? badge(`atrasa ${daysBetween(m.dueDate, saida)} dia(s)`, "bad") : badge("no prazo", "ok")) : badge("sem prazo", "mute")}</div>
+      </div>`;
+    };
+    el.innerHTML = `<div class="page-head"><div><h1>🚚 Fila de saída</h1><div class="muted small">Ordem em que as máquinas vão sair: de qual cliente e em que dia. ${ed ? "Use ▲▼ para mudar a ordem e ajuste as datas direto na lista." : ""}</div></div>
+        <div class="noprint"><button class="btn" onclick="window.print()">🖨 Imprimir</button></div></div>
+      <div class="kpis small4"><div class="kpi"><b>${sc.length}</b><span>para sair</span></div><div class="kpi ${late ? "bad" : ""}"><b>${late}</b><span>atrasadas</span></div>
+        <div class="kpi"><b>${sc.filter((r) => daysBetween(t, r.m.shipDue || r.ready) <= 7).length}</b><span>saem em até 7 dias</span></div><div class="kpi"><b>${machines().filter((m) => m.shipDone && m.shipDone.slice(0, 7) === t.slice(0, 7)).length}</b><span>saíram este mês</span></div></div>
+      <div class="card printable"><div class="print-only"><h2>${esc(CFG.EMPRESA || "Granifer Cnc")} — Fila de saída · ${fmtD(t)}</h2></div>
+        ${sc.length ? sc.map(row).join("") : `<p class="muted">Nenhuma máquina na fila. Cadastre o pedido no cliente (Clientes → + Novo cliente) ou em Máquinas.</p>`}
+        <p class="small muted noprint">“Sai dia” sem data gravada mostra a previsão calculada pela <a href="#/fila">Fila de produção</a>. Mudar a ordem aqui muda também a fila de produção.</p></div>
+      ${out.length ? `<div class="card"><h2>✅ Já saíram</h2><div class="tbl-wrap"><table><thead><tr><th>Saiu em</th><th>Cliente</th><th>Máquina</th><th>Nº de série</th><th>Prazo era</th></tr></thead><tbody>${out.map((m) => `<tr onclick="location.hash='#/maquina/${m.id}'"><td>${fmtD(m.shipDone)}</td><td>${esc(clientCode(m.client))} ${esc(clientName(m.client))}</td><td>${esc(m.number)} ${modelBadge(m.model)}</td><td>${esc(m.serial || "—")}</td><td>${fmtD(m.dueDate)}${m.dueDate && m.shipDone > m.dueDate ? " " + badge("saiu atrasada", "bad") : ""}</td></tr>`).join("")}</tbody></table></div></div>` : ""}`;
+  }
+
+  // ---------------- relatório da lista de compras ----------------
+  function vRelCompras(el) {
+    const sel = A._relSel, base = computeNeeds(plan.mode);
+    let rows = sel && sel.length ? base.filter((r) => sel.includes(r.it.id)) : (A._relRows ? base.filter((r) => A._relRows.includes(r.it.id)) : base.filter((r) => r.buy > 0));
+    const counts = {};
+    if (plan.mode === "sim") Object.assign(counts, plan.sim); else machines().filter((m) => !m.cancelled && !m.materialOut && !m.installDone).forEach((m) => (counts[m.model] = (counts[m.model] || 0) + 1));
+    const basis = activeModels().map((md) => `${num(counts[md.id])} ${md.name}`).join(" + ");
+    const sumBuy = rows.reduce((a, r) => a + r.buy, 0);
+    el.innerHTML = `<div class="noprint row-actions"><a href="#/compras" class="btn">← Compras</a><span class="grow"></span><button class="btn primary" onclick="window.print()">🖨 Imprimir</button></div>
+      <div class="card printable rep"><div class="rep-head"><div><h1>Relatório da lista de compras</h1>
+        <div class="muted small">${esc(CFG.EMPRESA || "Granifer Cnc")} · ${fmtD(today())} · por ${esc(DB.user.name)}</div>
+        <div class="small">Calculado ${plan.mode === "sim" ? "pela <b>simulação</b>" : "pelas <b>máquinas em aberto</b>"}: ${esc(basis)} · ${rows.length} item(ns)${sel && sel.length ? " marcados" : ""}${setorF ? " · setor " + esc(setorF) : ""}</div></div></div>
+        <div class="tbl-wrap"><table class="rep-t"><thead><tr><th>ID</th><th>Item</th><th>Setor</th><th>UN</th><th class="r">Necessário</th><th class="r">Granifer Cnc</th><th class="r">Promaquins</th><th class="r">A chegar</th><th class="r">Pedidos abertos</th><th class="r">COMPRAR</th><th>Fornecedor</th></tr></thead>
+        <tbody>${rows.map((r) => `<tr><td>${esc(r.it.id)}</td><td>${esc(r.it.desc)}</td><td>${esc(r.it.setor || "")}</td><td>${esc(r.it.unit || "")}</td><td class="r">${r.need}</td><td class="r">${r.here}</td><td class="r">${r.raf}</td><td class="r">${r.arr}</td><td class="r">${r.po}</td><td class="r"><b>${r.buy}</b></td><td>${esc(r.it.supplier || "")}</td></tr>`).join("") || `<tr><td colspan="11" class="muted">Nenhum item.</td></tr>`}</tbody>
+        <tfoot><tr><td colspan="9"><b>Total a comprar (soma das quantidades)</b></td><td class="r"><b>${sumBuy}</b></td><td></td></tr></tfoot></table></div>
+        <p class="small muted">COMPRAR = necessário − estoque Granifer Cnc − estoque Promaquins − a chegar − pedidos já abertos.</p>
+        <div class="sign"><div>Conferido por</div><div>Aprovado por</div></div></div>`;
+  }
+
   function vConfig(el) {
     const c = cfg(), ms = DB.all("models").filter((m) => m.active !== false);
     el.innerHTML = `<div class="page-head"><div><h1>Configuração</h1><div class="muted small">Quantos dias leva cada etapa em cada modelo. A Fila de produção usa esses números para calcular as datas.</div></div></div>
@@ -780,9 +829,11 @@
     const counts = {};
     machines().filter((m) => !m.cancelled && !m.materialOut && !m.installDone).forEach((m) => (counts[m.model] = (counts[m.model] || 0) + 1));
     let rows = computeNeeds(plan.mode);
+    A._cmpRows = null;
     if (plan.onlyBuy) rows = rows.filter((r) => r.buy > 0);
     if (setorF) rows = rows.filter((r) => (r.it.setor || "") === setorF);
     if (plan.q) rows = rows.filter((r) => (r.it.desc + " " + r.it.id + " " + (r.it.supplier || "")).toLowerCase().includes(plan.q.toLowerCase()));
+    A._cmpRows = rows.map((r) => r.it.id);
     let pos = DB.all("purchases").sort((a, b) => (b.number || "").localeCompare(a.number || ""));
     if (poFilter === "abertos") pos = pos.filter((p) => p.status === "A pedir" || p.status === "Pedido");
     else if (poFilter !== "todos") pos = pos.filter((p) => p.status === poFilter);
@@ -809,7 +860,7 @@
         ${setorChips()}
         <div class="filters"><input placeholder="Buscar item ou fornecedor…" value="${esc(plan.q)}" oninput="A.plan('q',this.value,true)">
           <label class="row-check"><input type="checkbox" ${plan.onlyBuy ? "checked" : ""} onchange="A.plan('onlyBuy',this.checked)"> Só o que falta comprar</label>
-          <span class="grow"></span><button class="btn" onclick="A.genPOs()">Gerar pedidos dos marcados</button></div>
+          <span class="grow"></span><button class="btn" onclick="A.markAll(true)">☑ Marcar tudo</button> <button class="btn" onclick="A.markAll(false)">☐ Desmarcar</button> <button class="btn" onclick="A.printNeeds()">🖨 Imprimir relatório</button> <button class="btn primary" onclick="A.genPOs()">Gerar pedidos dos marcados</button></div>
         <div class="tbl-wrap"><table><thead><tr><th><input type="checkbox" onchange="$$('.nsel').forEach(c=>c.checked=this.checked)"></th><th>ID</th><th>Item</th><th>UN</th><th class="r">Necessário</th><th class="r">Granifer Cnc</th><th class="r">Promaquins</th><th class="r">A chegar</th><th class="r">Pedidos abertos</th><th class="r">COMPRAR</th><th>Fornecedor</th></tr></thead>
         <tbody>${rows.map((r) => `<tr class="${r.buy > 0 ? "buy" : ""}"><td>${r.buy > 0 ? `<input type="checkbox" class="nsel" value="${esc(r.it.id)}" data-q="${r.buy}">` : ""}</td><td>${esc(r.it.id)}</td><td>${esc(r.it.desc)}${r.belowMin ? " " + badge("abaixo do mínimo", "warn") : ""}</td><td>${esc(r.it.unit)}</td><td class="r">${r.need}</td><td class="r">${r.here}</td><td class="r">${r.raf}</td><td class="r">${r.arr}</td><td class="r">${r.po}</td><td class="r"><b>${r.buy}</b></td><td>${supCell(r.it.supplier)}</td></tr>`).join("") || `<tr><td colspan="11" class="muted">Nada para comprar.</td></tr>`}</tbody></table></div>
       </div>
@@ -1570,6 +1621,15 @@
       const m = { ...DB.get("machines", mid) }; m.kit = { ...(m.kit || {}) };
       m.kit[itemId] = ok ? { ok: true, by: DB.user.name, at: new Date().toISOString() } : { ok: false };
       await DB.put("machines", m); await DB.log(`${ok ? "Separado" : "Desmarcado"}: ${itemDesc(itemId)}`, mid); route();
+    },
+    markAll(on) { $$(".nsel").forEach((c) => (c.checked = on)); },
+    printNeeds() {
+      A._relSel = $$(".nsel").filter((c) => c.checked).map((c) => c.value);
+      A._relRows = A._cmpRows; location.hash = "#/relcompras";
+    },
+    async setMDate(mid, field, val) {
+      const m = { ...DB.get("machines", mid) }; m[field] = val || "";
+      await DB.put("machines", m); await DB.log(`${field === "dueDate" ? "Prazo do cliente" : "Data de saída"} → ${fmtD(val) || "sem data"}`, mid); toast("Data salva"); route();
     },
     async filaMove(mid, dir) {
       const list = filaOrder(), i = list.findIndex((m) => m.id === mid), j = i + dir;
