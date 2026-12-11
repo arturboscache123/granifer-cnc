@@ -17,7 +17,7 @@
     compras: { label: "Gerente / Diretor (compras e planejamento)", perms: ["maq.*", "compras", "estoque", "estoque.rafael", "baixa", "clientes", "ck.*", "bom.estrutura", "foto", "docs", "manut", "agenda"] },
     estrutura: { label: "Estrutura e mecânica", perms: ["ck.material", "ck.estrutura", "maq.estrutura", "estoque.rafael", "bom.estrutura", "foto", "docs"] },
     eletrica: { label: "Montagem elétrica", perms: ["ck.material", "ck.eletrica", "ck.testes", "maq.eletrica", "foto", "manut"] },
-    instalador: { label: "Instalação", perms: ["ck.expedicao", "ck.instalacao", "maq.instalacao", "foto", "manut", "agenda"] },
+    instalador: { label: "Instalação", perms: ["ck.expedicao", "ck.instalacao", "maq.instalacao", "foto", "manut"] },
     leitura: { label: "Somente consulta", perms: [] },
     pendente: { label: "Aguardando aprovação", perms: [] },
   };
@@ -198,6 +198,13 @@
   // ======================================================
   // PAINEL
   // ======================================================
+  function myAgenda() {
+    const u = DB.user; if (!u || !u.tech) return "";
+    const t = today(), seen = new Set();
+    const list = personEvents(u).filter((e) => !e.done && e.date >= t && e.date <= addDays(t, 30)).sort((a, b) => a.date.localeCompare(b.date)).filter((e) => !e.appt || (!seen.has(e.appt.id) && seen.add(e.appt.id)));
+    return `<div class="card"><div class="page-head"><h2>📅 Minha agenda (próximos 30 dias)</h2><button class="btn sm" onclick="A.openMyAgenda()">Abrir agenda</button></div>
+      ${list.length ? `<div class="tbl-wrap"><table><thead><tr><th>Data</th><th>O quê</th><th>Equipamento</th><th>Cliente</th><th>Local</th></tr></thead><tbody>${list.map((e) => `<tr onclick="location.href='${evHref(e)}'"><td>${fmtD(e.date)}${e.appt && e.appt.time ? " " + esc(e.appt.time) : ""}${e.appt && e.appt.endDate > e.appt.date ? " → " + fmtD(e.appt.endDate) : ""}</td><td><span class="dot" style="background:${e.color}"></span>${esc(e.label)}</td><td>${esc(evWhat(e))}</td><td>${esc(evCli(e))}</td><td>${esc(e.appt ? e.appt.place || "" : "")}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">Nenhum compromisso marcado. Quem marca é o Victor${isAdmin() ? " (ou um administrador)" : ""}.</p>`}</div>`;
+  }
   function vPainel(el) {
     const ms = machines().filter((m) => !m.cancelled);
     const open = ms.filter((m) => !m.installDone);
@@ -233,7 +240,7 @@
       </div>
       ${alertBox(false)}
       ${(() => { const ns = open.concat(ms.filter((m) => m.installDone)).filter((m, i, a) => a.indexOf(m) === i && needSerial(m)); return ns.length ? `<div class="card alert-mat"><h2>🏷 ${ns.length} máquina(s) prontas/enviadas sem nº de série</h2><ul class="list">${ns.map((m) => `<li><a href="#/maquina/${m.id}"><b>${esc(m.number)}</b> ${modelBadge(m.model)} ${esc(clientName(m.client))}</a> — ${esc(stepOf(m))} ${can("maq.editar") ? `<button class="btn sm primary" onclick="A.askSerial('${m.id}')">Informar</button>` : ""}</li>`).join("")}</ul></div>` : ""; })()}
-      ${mine}
+      ${mine}${myAgenda()}
       <div class="card"><h2><a href="#/processo">Andamento por etapa ➜</a></h2>
         <div class="pipeline">${byStep.map((b) => `<div class="pipe ${b.n ? "has" : ""}"><b>${b.n}</b><span>${b.s}</span></div>`).join("")}</div>
         <div class="muted small">Modelos: ${activeModels().map((md) => `${modelBadge(md.id)} ${ms.filter((m) => m.model === md.id && !m.installDone).length} em andamento`).join(" &nbsp; ")}</div>
@@ -1813,6 +1820,7 @@
     // agenda
     agSet(k) { agSet = k; agPessoa = null; route(); },
     agPessoa(id) { agPessoa = agPessoa === id ? null : id; route(); },
+    openMyAgenda() { agPessoa = DB.user.id; location.hash = '#/agenda'; },
     editAppt(id, person) {
       const a = id ? DB.get("appts", id) : { person: person || (techs().some((u) => u.id === DB.user.id) ? DB.user.id : ""), date: today(), type: "Instalação", status: "Agendado" };
       if (!a) return;
