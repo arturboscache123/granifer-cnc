@@ -421,7 +421,7 @@
         <div>${m.materialOut ? badge("Material baixado do estoque em " + fmtD(m.materialOut), "ok") : miss ? badge(miss + " itens sem estoque suficiente", "bad") : badge("Estoque cobre esta máquina", "ok")}</div>
         <span class="grow"></span>
         ${can("baixa") || can("estoque") ? (m.materialOut ? `<button class="btn" onclick="A.materialOut('${m.id}',false)">Estornar baixa</button>` : `<button class="btn primary" onclick="A.materialOut('${m.id}',true)">Baixar material do estoque</button>`) : ""}
-        <button class="btn" onclick="A.exportMachineBom('${m.id}')">Exportar CSV</button>
+        <button class="btn" onclick="A.exportMachineBom('${m.id}')">📊 Gerar planilha</button>
         <button class="btn" onclick="window.print()">Imprimir</button>
       </div>
       ${setorChips()}
@@ -560,8 +560,12 @@
           ${m.dueDate ? (atras ? badge(`atrasa ${daysBetween(m.dueDate, saida)} dia(s)`, "bad") : badge("no prazo", "ok")) : badge("sem prazo", "mute")}</div>
       </div>`;
     };
+    A._xl = () => xlsxDownload(`fila_de_saida_${today()}`, [{ name: "Fila de saída", title: `${CFG.EMPRESA || "Granifer Cnc"} — Fila de saída · ${fmtD(t)}`,
+      header: ["Ordem", "Cliente", "Nome", "Cidade/UF", "Máquina", "Modelo", "Fase", "Sai dia", "Data gravada?", "Prazo do cliente", "Situação", "Urgente", "Falta material"],
+      rows: sc.map((r, i) => { const m = r.m, c = DB.get("clients", m.client) || {}, sd = m.shipDue || r.ready; return [i + 1, c.code || "", c.name || "", [c.city, c.uf].filter(Boolean).join("/"), m.number, modelName(m.model), stepOf(m), fmtD(sd), m.shipDue ? "sim" : "previsão", fmtD(m.dueDate), m.dueDate ? (sd > m.dueDate ? `atrasa ${daysBetween(m.dueDate, sd)} dia(s)` : "no prazo") : "sem prazo", m.priority === "alta" ? "sim" : "", semMat.has(m.id) ? "sim" : ""]; }) },
+      { name: "Já saíram", header: ["Saiu em", "Cliente", "Nome", "Máquina", "Modelo", "Nº de série", "Prazo era"], rows: out.map((m) => [fmtD(m.shipDone), clientCode(m.client), clientName(m.client), m.number, modelName(m.model), m.serial || "", fmtD(m.dueDate)]) }]);
     el.innerHTML = `<div class="page-head"><div><h1>🚚 Fila de saída</h1><div class="muted small">Ordem em que as máquinas vão sair: de qual cliente e em que dia. ${ed ? "Use ▲▼ para mudar a ordem e ajuste as datas direto na lista." : ""}</div></div>
-        <div class="noprint"><button class="btn" onclick="window.print()">🖨 Imprimir</button></div></div>
+        <div class="noprint">${XL_BTN("A._xl()")} <button class="btn" onclick="window.print()">🖨 Imprimir</button></div></div>
       <div class="kpis small4"><div class="kpi"><b>${sc.length}</b><span>para sair</span></div><div class="kpi ${late ? "bad" : ""}"><b>${late}</b><span>atrasadas</span></div>
         <div class="kpi"><b>${sc.filter((r) => daysBetween(t, r.m.shipDue || r.ready) <= 7).length}</b><span>saem em até 7 dias</span></div><div class="kpi"><b>${machines().filter((m) => m.shipDone && m.shipDone.slice(0, 7) === t.slice(0, 7)).length}</b><span>saíram este mês</span></div></div>
       <div class="card printable"><div class="print-only"><h2>${esc(CFG.EMPRESA || "Granifer Cnc")} — Fila de saída · ${fmtD(t)}</h2></div>
@@ -571,6 +575,15 @@
   }
 
   // ---------------- relatório da lista de compras ----------------
+  function needsXlsx(rows, label) {
+    const counts = {};
+    if (plan.mode === "sim") Object.assign(counts, plan.sim); else machines().filter((m) => !m.cancelled && !m.materialOut && !m.installDone).forEach((m) => (counts[m.model] = (counts[m.model] || 0) + 1));
+    const basis = activeModels().map((md) => `${num(counts[md.id])} ${md.name}`).join(" + ");
+    xlsxDownload(`${label.toLowerCase().replace(/\s+/g, "_")}_${today()}`, { name: label, title: `${CFG.EMPRESA || "Granifer Cnc"} — ${label} · ${fmtD(today())} · ${plan.mode === "sim" ? "simulação" : "máquinas em aberto"}: ${basis}`,
+      header: ["ID", "Item", "Setor", "UN", "Necessário", "Granifer Cnc", "Promaquins", "A chegar", "Pedidos abertos", "COMPRAR", "Fornecedor"],
+      rows: rows.map((r) => [r.it.id, r.it.desc, r.it.setor || "", r.it.unit || "", r.need, r.here, r.raf, r.arr, r.po, r.buy, r.it.supplier || ""]),
+      foot: ["", "Total a comprar", "", "", "", "", "", "", "", rows.reduce((a, r) => a + r.buy, 0), ""] });
+  }
   function vRelCompras(el) {
     const sel = A._relSel, base = computeNeeds(plan.mode);
     let rows = sel && sel.length ? base.filter((r) => sel.includes(r.it.id)) : (A._relRows ? base.filter((r) => A._relRows.includes(r.it.id)) : base.filter((r) => r.buy > 0));
@@ -578,7 +591,8 @@
     if (plan.mode === "sim") Object.assign(counts, plan.sim); else machines().filter((m) => !m.cancelled && !m.materialOut && !m.installDone).forEach((m) => (counts[m.model] = (counts[m.model] || 0) + 1));
     const basis = activeModels().map((md) => `${num(counts[md.id])} ${md.name}`).join(" + ");
     const sumBuy = rows.reduce((a, r) => a + r.buy, 0);
-    el.innerHTML = `<div class="noprint row-actions"><a href="#/compras" class="btn">← Compras</a><span class="grow"></span><button class="btn primary" onclick="window.print()">🖨 Imprimir</button></div>
+    A._xl = () => needsXlsx(rows, "Relatorio lista de compras");
+    el.innerHTML = `<div class="noprint row-actions"><a href="#/compras" class="btn">← Compras</a><span class="grow"></span>${XL_BTN("A._xl()")} <button class="btn primary" onclick="window.print()">🖨 Imprimir</button></div>
       <div class="card printable rep"><div class="rep-head"><div><h1>Relatório da lista de compras</h1>
         <div class="muted small">${esc(CFG.EMPRESA || "Granifer Cnc")} · ${fmtD(today())} · por ${esc(DB.user.name)}</div>
         <div class="small">Calculado ${plan.mode === "sim" ? "pela <b>simulação</b>" : "pelas <b>máquinas em aberto</b>"}: ${esc(basis)} · ${rows.length} item(ns)${sel && sel.length ? " marcados" : ""}${setorF ? " · setor " + esc(setorF) : ""}</div></div></div>
@@ -657,6 +671,39 @@
     toast(`ZIP pronto: ${files.length} arquivo(s)${fail ? ` — ${fail} não encontrado(s)` : ""}`, 5000);
   }
   function downloadBlob(blob, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); }
+  // planilha Excel (.xlsx) feita no próprio navegador
+  function makeXlsx(sheets) {
+    const X = (v) => String(v).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    const col = (n) => { let r = ""; n++; while (n) { const m = (n - 1) % 26; r = String.fromCharCode(65 + m) + r; n = Math.floor((n - 1) / 26); } return r; };
+    const enc = new TextEncoder(), files = [];
+    const sheetXml = (sh) => {
+      const rows = [], start = sh.title ? 2 : 0;
+      if (sh.title) rows.push([{ v: sh.title, s: 3 }], []);
+      rows.push(sh.header.map((h) => ({ v: h, s: 1 })));
+      sh.rows.forEach((r) => rows.push(r.map((v) => ({ v }))));
+      if (sh.foot) rows.push(sh.foot.map((v) => ({ v, s: 2 })));
+      const widths = sh.header.map((h, c) => Math.min(60, Math.max(8, String(h).length + 2, ...sh.rows.slice(0, 300).map((r) => String(r[c] ?? "").length + 2))));
+      return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="${start + 1}" topLeftCell="A${start + 2}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${widths.map((w, c) => `<col min="${c + 1}" max="${c + 1}" width="${w}" customWidth="1"/>`).join("")}</cols><sheetData>${rows.map((r, ri) => `<row r="${ri + 1}">${r.map((cell, ci) => {
+        const ref = col(ci) + (ri + 1), v = cell.v, st = cell.s ? ` s="${cell.s}"` : "";
+        if (v === null || v === undefined || v === "") return cell.s ? `<c r="${ref}"${st}/>` : "";
+        if (typeof v === "number" && isFinite(v)) return `<c r="${ref}"${st}><v>${v}</v></c>`;
+        return `<c r="${ref}"${st} t="inlineStr"><is><t xml:space="preserve">${X(v)}</t></is></c>`;
+      }).join("")}</row>`).join("")}</sheetData>${sh.header.length ? `<autoFilter ref="A${start + 1}:${col(sh.header.length - 1)}${start + 1 + sh.rows.length}"/>` : ""}<pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>`;
+    };
+    const names = sheets.map((sh, i) => (sh.name || "Planilha" + (i + 1)).replace(/[\\/?*\[\]:]/g, " ").slice(0, 31));
+    files.push({ name: "[Content_Types].xml", t: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>` });
+    files.push({ name: "_rels/.rels", t: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>` });
+    files.push({ name: "xl/workbook.xml", t: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${names.map((n, i) => `<sheet name="${X(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>` });
+    files.push({ name: "xl/_rels/workbook.xml.rels", t: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>` });
+    files.push({ name: "xl/styles.xml", t: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><b/><sz val="14"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1D4ED8"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>` });
+    sheets.forEach((sh, i) => files.push({ name: `xl/worksheets/sheet${i + 1}.xml`, t: sheetXml(sh) }));
+    return new Blob([makeZip(files.map((f) => ({ name: f.name, data: enc.encode(f.t) })))], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+  }
+  function xlsxDownload(fileName, sheets) {
+    downloadBlob(makeXlsx(Array.isArray(sheets) ? sheets : [sheets]), safeName(fileName).replace(/\.xlsx$/i, "") + ".xlsx");
+    toast("Planilha gerada — veja nos downloads");
+  }
+  const XL_BTN = (fn) => `<button class="btn" onclick="${fn}">📊 Gerar planilha</button>`;
 
   // ---------------- relatório da máquina (atendimentos, documentos, histórico) ----------------
   function reportHTML(m) {
@@ -705,13 +752,15 @@
   }
   function vListaCompra(el) {
     const gs = shoppingList(), n = gs.reduce((a, g) => a + g.list.length, 0);
-    el.innerHTML = `<div class="noprint row-actions"><a href="#/compras" class="btn">← Compras</a><span class="grow"></span>${n ? `<button class="btn" onclick="A.copyList(-1)">Copiar tudo</button> <button class="btn primary" onclick="window.print()">Imprimir</button>` : ""}</div>
+    el.innerHTML = `<div class="noprint row-actions"><a href="#/compras" class="btn">← Compras</a><span class="grow"></span>${n ? `<button class="btn" onclick="A.copyList(-1)">Copiar tudo</button> ${XL_BTN("A._xl()")} <button class="btn primary" onclick="window.print()">Imprimir</button>` : ""}</div>
       <div class="card printable"><div class="page-head"><div><h1>📋 Lista do que comprar</h1><div class="muted small">${esc(CFG.EMPRESA || "Granifer Cnc")} · ${fmtD(today())} · ${n} item(ns) · separada por fornecedor</div></div></div>
       ${!n ? `<p class="muted">Nada para comprar agora. 👍</p>` : gs.map((g, gi) => { const sp = supByName(g.sup); return `<div class="shop-g"><div class="shop-h"><h2>${g.sup ? "🏪 " + esc(g.sup) : "⚠️ Sem fornecedor definido"}</h2><span class="noprint">${supLinks(sp)}</span><span class="grow"></span>
           <span class="noprint"><button class="btn sm" onclick="A.copyList(${gi})">Copiar</button>${sp && (sp.whatsapp || sp.phone) ? ` <a class="btn sm primary" target="_blank" rel="noopener" href="https://wa.me/${brPhone(sp.whatsapp || sp.phone)}?text=${encodeURIComponent(listText(g))}">Enviar no WhatsApp</a>` : ` <a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(listText(g))}">Enviar no WhatsApp</a>`}</span></div>
           <table><thead><tr><th style="width:28px">✓</th><th>Item</th><th class="r">Qtd</th><th>UN</th><th class="noprint">Obs.</th></tr></thead><tbody>${g.list.map((x) => `<tr><td>☐</td><td><span class="iid">${esc(x.it.id)}</span> ${esc(x.it.desc)}${x.it.code ? `<div class="small muted">cód. ${esc(x.it.code)}</div>` : ""}</td><td class="r"><b>${x.qty}</b></td><td>${esc(x.it.unit || "UN")}</td><td class="noprint small">${x.po.length ? badge("pedido " + x.po.join(", ") + " a fazer", "warn") : ""}${x.it.link ? ` <a href="${esc(safeUrl(x.it.link))}" target="_blank" rel="noopener">🔗 produto</a>` : ""}</td></tr>`).join("")}</tbody></table></div>`; }).join("")}
       <p class="muted small noprint">A lista junta o que falta para as máquinas em aberto (estoque Granifer Cnc + Promaquins + a chegar já descontados) e os pedidos de compra que estão “A pedir”.</p></div>`;
     A._shop = gs;
+    A._xl = () => xlsxDownload(`lista_do_que_comprar_${today()}`, { name: "Lista do que comprar", title: `${CFG.EMPRESA || "Granifer Cnc"} — Lista do que comprar · ${fmtD(today())}`, header: ["Fornecedor", "ID", "Item", "Qtd", "UN", "Pedidos"],
+      rows: gs.flatMap((g) => g.list.map((x) => [g.sup || "Sem fornecedor definido", x.it.id, x.it.desc, num(x.qty), x.it.unit || "UN", (x.po || []).join(", ")])) });
   }
 
   // ---------------- etiqueta / romaneio ----------------
@@ -834,13 +883,17 @@
       cells += `<div class="cal-d ${d.getMonth() !== mo - 1 ? "out" : ""} ${iso === today() ? "today" : ""}"><span class="n">${d.getDate()}</span>${de.map((e) => e.appt ? `<a href="${evHref(e)}" class="ev ${e.done ? "done" : ""}" style="border-color:${e.color}" title="${esc(e.label + " · " + evWhat(e) + " · " + evCli(e) + (evWho(e) ? " · " + evWho(e) : "") + (e.appt.time ? " · " + e.appt.time : ""))}">${e.appt.time && e.date === e.appt.date ? esc(e.appt.time) + " " : ""}${pu ? "" : esc(firstName(evWho(e)).replace(/^./, (c) => c.toUpperCase())) + " · "}${esc(e.appt.equip || e.label)}${evCli(e) ? " · " + esc(evCli(e)) : ""}</a>` : `<a href="#/maquina/${e.m.id}" class="ev ${e.done ? "done" : ""} ${e.period ? "per" : ""}" style="border-color:${e.color}${e.period ? ";background:" + e.color + "22" : ""}" title="${esc(e.label + " · " + e.m.number + " · " + clientName(e.m.client))}">${e.period ? esc(e.m.number + " · " + (clientName(e.m.client) || modelName(e.m.model))) : esc(e.label) + " · " + esc(e.m.number)}</a>`).join("")}</div>`;
     }
     const t = today();
+    A._xl = () => { const seen = new Set(); const list = evs.filter((e) => !e.period && e.date >= addDays(t, -60)).sort((a, b) => a.date.localeCompare(b.date)).filter((e) => !e.appt || (!seen.has(e.appt.id) && seen.add(e.appt.id)));
+      xlsxDownload(`agenda_${pu ? firstName(pu.name) : agSet || "todos"}_${today()}`, { name: "Agenda", title: `${CFG.EMPRESA || "Granifer Cnc"} — Agenda${pu ? " de " + pu.name : agSet ? " — " + AG_SET.find((x) => x[0] === agSet)[1].replace(/^\S+\s/, "") : ""} · gerada em ${fmtD(t)}`,
+        header: ["Data", "Hora", "Até", "O quê", "Equipamento / máquina", "Cliente", "Responsável", "Local", "Status", "Observações"],
+        rows: list.map((e) => e.appt ? [fmtD(e.appt.date), e.appt.time || "", fmtD(e.appt.endDate), e.label, evWhat(e), evCli(e), evWho(e), e.appt.place || "", e.appt.status || "", e.appt.notes || ""] : [fmtD(e.date), "", "", e.label, e.m.number + " · " + modelName(e.m.model), clientName(e.m.client), e.m.installer || "", (DB.get("clients", e.m.client) || {}).city || "", e.done ? "Concluído" : "Previsto", ""]) }); };
     const seenAp = new Set();
     const upcoming = evs.filter((e) => e.date >= t && !e.done && !e.period).sort((a, b) => a.date.localeCompare(b.date)).filter((e) => !e.appt || (!seenAp.has(e.appt.id) && seenAp.add(e.appt.id))).slice(0, 40);
     el.innerHTML = `
       <div class="page-head"><h1>Agenda${pu ? " — " + esc(pu.name) : agSet ? " — " + esc(AG_SET.find((x) => x[0] === agSet)[1].replace(/^\S+\s/, "")) : ""}</h1><div class="legend">${Object.values(EV).filter((e) => !agSet || e.setor === agSet).concat(!agSet || agSet === "manut" ? [{ label: "Manutenção", color: "#db2777" }, { label: "Próxima preventiva", color: "#f472b6" }] : []).concat(agSet === "estrutura" || agSet === "eletrica" ? [{ label: "Dias de montagem (previsto pela fila)", color: "#f59e0b55" }] : []).map((e) => `<span><i style="background:${e.color}"></i>${e.label}</span>`).join("")}</div></div>
       <div class="seg chips agtabs">${AG_SET.map(([k, l]) => `<button class="${!pu && agSet === k ? "on" : ""}" onclick="A.agSet('${k}')">${l}${k && cnt(k) ? ` <span class="navcount">${cnt(k)}</span>` : ""}</button>`).join("")}</div>
       <div class="agp"><span class="agp-l">👷 Engenheiros e técnicos:</span>${tl.map((u) => `<button class="btn ${agPessoa === u.id ? "primary" : ""}" onclick="A.agPessoa('${u.id}')">${esc(u.name)}${pcnt(u) ? ` <span class="navcount">${pcnt(u)}</span>` : ""}</button>`).join(" ") || `<span class="muted small">ninguém marcado ainda${isAdmin() ? ` — em <a href="#/usuarios">Usuários</a>, marque “Engenheiro / técnico”` : ""}</span>`}
-        <span class="grow"></span>${canAp ? `<button class="btn primary" onclick="A.editAppt('','${pu ? pu.id : ""}')">+ Novo compromisso</button>` : ""}${pu ? ` <button class="btn noprint" onclick="window.print()">🖨 Imprimir</button>` : ""}</div>
+        <span class="grow"></span>${canAp ? `<button class="btn primary" onclick="A.editAppt('','${pu ? pu.id : ""}')">+ Novo compromisso</button>` : ""}${XL_BTN("A._xl()")}${pu ? ` <button class="btn noprint" onclick="window.print()">🖨 Imprimir</button>` : ""}</div>
       <div class="card">
         <div class="cal-head"><button class="btn" onclick="A.cal(-1)">‹</button><h2>${first.toLocaleDateString("pt-BR", { month: "long", year: "numeric" })}</h2><button class="btn" onclick="A.cal(1)">›</button><button class="btn ghost" onclick="A.cal(0)">Hoje</button></div>
         <div class="cal"><div class="cal-w">Seg</div><div class="cal-w">Ter</div><div class="cal-w">Qua</div><div class="cal-w">Qui</div><div class="cal-w">Sex</div><div class="cal-w">Sáb</div><div class="cal-w">Dom</div>${cells}</div>
@@ -885,7 +938,7 @@
     const nOpen = Object.values(counts).reduce((a, b) => a + b, 0);
     const kp = { comprar: allNeeds.length, apedir: allPO.filter((p) => p.status === "A pedir").length, caminho: allPO.filter((p) => p.status === "Pedido").length, atras: allPO.filter((p) => p.status === "Pedido" && p.eta && p.eta < today()).length };
     el.innerHTML = `
-      <div class="page-head"><h1>Lista de compras</h1><div><button class="btn primary" onclick="location.hash='#/listacompra'">📋 Lista do que comprar</button> <button class="btn" onclick="A.exportNeeds()">Exportar CSV</button> <button class="btn" onclick="A.newPO()">+ Pedido de compra</button></div></div>
+      <div class="page-head"><h1>Lista de compras</h1><div><button class="btn primary" onclick="location.hash='#/listacompra'">📋 Lista do que comprar</button> <button class="btn" onclick="A.exportNeeds()">📊 Gerar planilha</button> <button class="btn" onclick="A.newPO()">+ Pedido de compra</button></div></div>
       <div class="kpis">
         <div class="kpi ${kp.comprar ? "warn" : ""}"><b>${kp.comprar}</b><span>itens para comprar</span></div>
         <a class="kpi ${kp.apedir ? "warn" : ""}" href="javascript:A.poF('A pedir')"><b>${kp.apedir}</b><span>pedidos a fazer</span></a>
@@ -1084,7 +1137,7 @@
           <button type="button" class="btn" onclick="A.pasteBom('${id}')">📋 Colar lista do Excel</button>
           ${ed ? `<button type="button" class="btn" onclick="A.copyBom('${id}')">Copiar de outro modelo</button>` : ""}</form>` : ""}
         ${edS && !nEst ? `<div class="hint">Este modelo ainda não tem <b>material da estrutura</b>. Use “Colar lista do Excel” com a lista do Rafael, ou <a href="javascript:A.suggestStruct('${id}')">inserir uma lista base sugerida</a> (só os nomes, com quantidade 0 para preencher).</div>` : ""}
-        <div class="row-actions"><span class="muted small">${bom.length} itens${setorF ? " de " + esc(setorF) : ""} — quantidade por máquina</span><span class="grow"></span><button class="btn" onclick="A.exportBom('${id}')">Exportar CSV</button><button class="btn" onclick="window.print()">Imprimir</button></div>
+        <div class="row-actions"><span class="muted small">${bom.length} itens${setorF ? " de " + esc(setorF) : ""} — quantidade por máquina</span><span class="grow"></span><button class="btn" onclick="A.exportBom('${id}')">📊 Gerar planilha</button><button class="btn" onclick="window.print()">Imprimir</button></div>
         <div class="tbl-wrap"><table><thead><tr><th>ID</th><th>Item</th><th>Setor</th><th>UN</th><th class="r">Qtd/máquina</th>${edS ? "<th></th>" : ""}</tr></thead><tbody>${bom.map(({ b, it }) => { const e = canBomItem(it); return `<tr class="${!num(b.qty) ? "late" : ""}"><td>${esc(b.item)}</td><td>${esc(it.desc)}${!num(b.qty) ? " " + badge("preencher quantidade", "warn") : ""}</td><td>${esc(it.setor || "")}</td><td>${esc(it.unit)}</td><td class="r">${e ? `<input class="num" type="number" step="any" value="${b.qty}" onchange="A.bomQty('${b.id}',this.value)">` : b.qty}</td>${edS ? `<td class="nowrap">${e ? `<button class="btn sm ghost" onclick="A.editItem('${esc(it.id)}')">editar</button><button class="btn sm ghost" onclick="A.delBom('${b.id}')">remover</button>` : ""}</td>` : ""}</tr>`; }).join("")}</tbody></table></div>`;
     } else if (modTab === "check") {
       body = `<p class="muted small">Um item por linha. Alterações valem para máquinas NOVAS deste modelo (as já criadas mantêm o checklist delas).</p>` + STAGES.map((s) => {
@@ -1754,8 +1807,8 @@
     },
     exportMachineBom(id) {
       const m = DB.get("machines", id);
-      const rows = [["ID", "Item", "Setor", "Qtd", "UN"]].concat(DB.all("bom").filter((b) => b.model === m.model).map((b) => { const it = DB.get("items", b.item) || {}; return [b.item, it.desc, it.setor, b.qty, it.unit]; }));
-      downloadFile(`material_${m.number}.csv`, csv(rows), "text/csv");
+      const rows = DB.all("bom").filter((b) => b.model === m.model).map((b) => { const it = DB.get("items", b.item) || {}; return [b.item, it.desc, it.setor, num(b.qty), it.unit]; });
+      xlsxDownload(`material_${m.number}`, { name: "Material", title: `${CFG.EMPRESA || "Granifer Cnc"} — Lista de material ${m.number} (${modelName(m.model)}) · ${clientName(m.client)} · ${fmtD(today())}`, header: ["ID", "Item", "Setor", "Qtd", "UN"], rows });
     },
 
     // clientes
@@ -1872,8 +1925,8 @@
     planSim(model, v) { plan.sim[model] = num(v); route(); },
     poF(v) { poFilter = v; route(); },
     exportNeeds() {
-      const rows = [["ID", "Item", "UN", "Necessário", "Granifer Cnc", "Promaquins", "A chegar", "Pedidos abertos", "Comprar", "Fornecedor"]].concat(computeNeeds(plan.mode).map((r) => [r.it.id, r.it.desc, r.it.unit, r.need, r.here, r.raf, r.arr, r.po, r.buy, r.it.supplier || ""]));
-      downloadFile(`lista_compras_${today()}.csv`, csv(rows), "text/csv");
+      const ids = A._cmpRows, rows = computeNeeds(plan.mode).filter((r) => !ids || ids.includes(r.it.id));
+      needsXlsx(rows, "Lista de compras");
     },
     newPO(item, qty) { modal(poForm({ item, qty, status: "A pedir" })); },
     editPO(id) { modal(poForm(DB.get("purchases", id))); },
@@ -2121,8 +2174,8 @@
       toast("Lista copiada"); route();
     },
     exportBom(model) {
-      const rows = [["ID", "Item", "Setor", "Qtd por máquina", "UN"]].concat(DB.all("bom").filter((b) => b.model === model).map((b) => { const it = DB.get("items", b.item) || {}; return [b.item, it.desc, it.setor, b.qty, it.unit]; }));
-      downloadFile(`lista_material_${modelName(model)}.csv`, csv(rows), "text/csv");
+      const rows = DB.all("bom").filter((b) => b.model === model).map((b) => { const it = DB.get("items", b.item) || {}; return [b.item, it.desc, it.setor, num(b.qty), it.unit]; });
+      xlsxDownload(`lista_material_${modelName(model)}`, { name: modelName(model), title: `${CFG.EMPRESA || "Granifer Cnc"} — Lista de material ${modelName(model)} · ${fmtD(today())}`, header: ["ID", "Item", "Setor", "Qtd por máquina", "UN"], rows });
     },
     async saveTpl(model, stage, v) {
       await DB.put("templates", { id: model + "_" + stage, model, stage, items: v.split("\n").map((x) => x.trim()).filter(Boolean) });
