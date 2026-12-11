@@ -23,10 +23,11 @@
   };
   function can(p) {
     const u = DB.user; if (!u) return false;
-    const perms = (ROLES[u.role] || ROLES.leitura).perms;
+    const perms = (ROLES[u.role] || ROLES.leitura).perms.concat(u.role === "pendente" ? [] : u.extra || []);
     if (perms.includes("*") || perms.includes(p)) return true;
     return perms.some((x) => x.endsWith("*") && p.startsWith(x.slice(0, -1)));
   }
+  const EXTRA_PERMS = [["estoque", "Mexer no estoque todo (Granifer Cnc e Promaquins, cadastrar itens, unidade, mínimo)"], ["compras", "Ver e mexer em Compras (lista de compras e pedidos)"], ["agenda", "Marcar compromissos na agenda"], ["clientes", "Cadastrar clientes"]];
   const isAdmin = () => DB.user && DB.user.role === "admin";
 
   const STAGES = [
@@ -2192,6 +2193,7 @@
         <label>Perfil<select name="role">${Object.entries(ROLES).map(([k, r]) => opt(k, r.label, u.role)).join("")}</select></label>
         <label>${id ? "Nova senha (deixe em branco para manter)" : sb ? "Senha (opcional — se deixar em branco, a pessoa cria a própria em “Criar conta”)" : "Senha"}<input name="pass" type="text" autocomplete="new-password" ${id || sb ? "" : "required"} minlength="${sb ? 6 : 4}"></label>
         ${sb ? `<p class="hint">A pessoa entra com este e-mail e a senha que você definir. Passe a senha para ela pessoalmente ou pelo WhatsApp.</p>` : ""}
+        <fieldset class="extra"><legend>Acessos a mais (além do perfil)</legend>${EXTRA_PERMS.map(([k, l]) => `<label class="row-check"><input type="checkbox" name="x_${k}" ${(u.extra || []).includes(k) ? "checked" : ""}> ${l}</label>`).join("")}</fieldset>
         <label class="row-check"><input type="checkbox" name="tech" ${u.tech ? "checked" : ""}> Engenheiro / técnico (tem agenda própria de instalações e visitas)</label>
         <label class="row-check"><input type="checkbox" name="active" ${u.active !== false ? "checked" : ""}> Ativo</label>
         <div class="row-actions">${id && id !== DB.user.id ? `<button type="button" class="btn danger" onclick="A.delUser('${id}')">Excluir</button>` : ""}<span class="grow"></span><button type="button" class="btn" onclick="A.close()">Cancelar</button><button class="btn primary">Salvar</button></div></form>`);
@@ -2199,7 +2201,7 @@
     async saveUser(e, id) {
       e.preventDefault(); const f = e.target;
       const u = id ? { ...DB.get("users", id) } : { id: DB.uid() };
-      u.name = f.name.value.trim(); u.login = f.login.value.trim(); u.role = f.role.value; u.active = f.active.checked; u.tech = f.tech.checked;
+      u.name = f.name.value.trim(); u.login = f.login.value.trim(); u.role = f.role.value; u.active = f.active.checked; u.tech = f.tech.checked; u.extra = EXTRA_PERMS.map(([k]) => k).filter((k) => f["x_" + k] && f["x_" + k].checked);
       if (DB.all("users").some((x) => x.login.toLowerCase() === u.login.toLowerCase() && x.id !== u.id)) return alert("Login já usado.");
       if (id === DB.user.id && u.role !== "admin") return alert("Você não pode tirar o seu próprio acesso de administrador.");
       const np = f.pass ? f.pass.value : "";
