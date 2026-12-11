@@ -276,7 +276,18 @@
   // ======================================================
   // MÁQUINAS
   // ======================================================
-  let mFilter = { q: "", model: "", step: "", late: false, done: false };
+  let mFilter = { q: "", model: "", step: "", late: false, done: true, view: "pastas", pasta: "" };
+  const pastaOf = (modelId) => { const md = DB.get("models", modelId); return (md && (md.category || md.name)) || "Sem modelo"; };
+  function machineTiles(list) {
+    if (!list.length) return `<p class="muted">Nenhuma máquina aqui.</p>`;
+    return `<div class="mtiles">${list.map((m) => { const md = DB.get("models", m.model) || {};
+      return `<a class="mtile" href="#/maquina/${m.id}" style="border-top-color:${esc(md.color || "#64748b")}">
+        <div class="mt-n">${esc(m.number)}</div>
+        <div class="mt-s">${m.serial ? "Série <b>" + esc(m.serial) + "</b>" : '<span class="muted">sem nº de série</span>'}</div>
+        <div class="mt-m">${esc(md.name || "")}</div>
+        <div class="mt-c">${esc(clientName(m.client) || "— estoque —")}</div>
+        <div>${m.cancelled ? badge("Cancelada", "mute") : stepBadge(m)}</div></a>`; }).join("")}</div>`;
+  }
   function vMaquinas(el) {
     if (location.hash.includes("f=atraso")) mFilter.late = true;
     const draw = () => {
@@ -287,7 +298,16 @@
       if (mFilter.step) list = list.filter((m) => stepOf(m) === mFilter.step);
       if (mFilter.late) list = list.filter((m) => lateFlags(m).length);
       if (!mFilter.done) list = list.filter((m) => !m.installDone && !m.cancelled);
-      $("#mlist").innerHTML = machineTable(list, ["number", "model", "client", "serial", "dueDate", "structDue", "elecDue", "installDate", "step"]) + `<p class="muted small">${list.length} máquina(s)</p>`;
+      if (mFilter.view === "lista") { $("#mlist").innerHTML = machineTable(list, ["number", "model", "client", "serial", "dueDate", "structDue", "elecDue", "installDate", "step"]) + `<p class="muted small">${list.length} máquina(s)</p>`; return; }
+      const groups = {}; list.forEach((m) => (groups[pastaOf(m.model)] = groups[pastaOf(m.model)] || []).push(m));
+      DB.all("models").filter((x) => x.active !== false).forEach((x) => (groups[pastaOf(x.id)] = groups[pastaOf(x.id)] || []));
+      const names = Object.keys(groups).sort((a, b) => a.localeCompare(b));
+      if (mFilter.pasta && groups[mFilter.pasta]) {
+        const l = groups[mFilter.pasta].sort((a, b) => a.number.localeCompare(b.number));
+        $("#mlist").innerHTML = `<div class="row-actions"><button class="btn sm" onclick="A.mf('pasta','')">← Todas as pastas</button> <b>📁 ${esc(mFilter.pasta)}</b> <span class="muted small">${l.length} máquina(s) · clique no quadrado para abrir tudo da máquina</span></div>` + machineTiles(l);
+        return;
+      }
+      $("#mlist").innerHTML = `<div class="mfolders">${names.map((n) => `<button class="mfolder" onclick="A.mf('pasta',${esc(JSON.stringify(n))})"><span class="mf-i">📁</span><b>${esc(n)}</b><span class="muted small">${groups[n].length} máquina(s)</span></button>`).join("")}</div>`;
     };
     el.innerHTML = `
       <div class="page-head"><h1>Máquinas</h1>${can("maq.criar") ? `<button class="btn primary" onclick="A.newMachine()">+ Nova máquina</button>` : ""}</div>
@@ -297,6 +317,7 @@
         <select onchange="A.mf('step',this.value)">${opt("", "Todas as etapas", mFilter.step)}${STEPS.concat("Cancelada").map((s) => opt(s, s, mFilter.step)).join("")}</select>
         <label class="row-check"><input type="checkbox" ${mFilter.late ? "checked" : ""} onchange="A.mf('late',this.checked)"> Só atrasadas</label>
         <label class="row-check"><input type="checkbox" ${mFilter.done ? "checked" : ""} onchange="A.mf('done',this.checked)"> Mostrar instaladas/canceladas</label>
+        <span class="seg"><button class="btn sm ${mFilter.view !== "lista" ? "primary" : ""}" onclick="A.mv('pastas')">📁 Pastas</button><button class="btn sm ${mFilter.view === "lista" ? "primary" : ""}" onclick="A.mv('lista')">☰ Lista</button></span>
       </div>
       <div class="card" id="mlist"></div>`;
     A._drawM = draw; draw();
@@ -1157,6 +1178,7 @@
     return `<div class="fgrid"><label>Nome<input name="name" value="${esc(m.name || "")}" required ${d}></label>
       <label>Descrição<input name="desc" value="${esc(m.desc || "")}" ${d}></label>
       <label>Sigla<input name="prefix" value="${esc(m.prefix || "")}" ${d}></label>
+      <label>Pasta (tipo de máquina)<input name="category" list="catlist" placeholder="ex.: Rebaixo, Serra-ponte" value="${esc(m.category || "")}" ${d}><datalist id="catlist">${[...new Set(DB.all("models").map((x) => x.category).filter(Boolean))].map((c) => `<option value="${esc(c)}">`).join("")}</datalist></label>
       <label>Cor<input type="color" name="color" value="${esc(m.color || "#2563eb")}" ${d}></label>
       <label>Prazo padrão de produção (dias)<input type="number" name="leadDays" value="${esc(m.leadDays || "")}" ${d}></label>
       <label class="row-check"><input type="checkbox" name="active" ${m.active !== false ? "checked" : ""} ${d}> Ativo</label></div>`;
@@ -1679,6 +1701,7 @@
     },
 
     // máquinas
+    mv(v) { mFilter.view = v; route(); },
     mf(k, v) { mFilter[k] = v; if (k === "late" && !v) history.replaceState(null, "", "#/maquinas"); A._drawM(); },
     mtab(k) { mTab = k; route(); },
     async newMachine() {
@@ -2150,7 +2173,7 @@
       e.preventDefault(); const f = e.target;
       const m = id ? { ...DB.get("models", id) } : { id: f.name.value.trim().toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "") || DB.uid() };
       if (!id && DB.get("models", m.id)) return alert("Já existe modelo com esse nome.");
-      ["name", "desc", "prefix", "color", "leadDays"].forEach((k) => (m[k] = f[k].value.trim()));
+      ["name", "desc", "prefix", "color", "leadDays", "category"].forEach((k) => (m[k] = f[k] ? f[k].value.trim() : m[k] || ""));
       m.active = f.active.checked;
       await DB.put("models", m);
       if (!id) {
