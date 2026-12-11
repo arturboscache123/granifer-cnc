@@ -27,7 +27,7 @@
     if (perms.includes("*") || perms.includes(p)) return true;
     return perms.some((x) => x.endsWith("*") && p.startsWith(x.slice(0, -1)));
   }
-  const EXTRA_PERMS = [["estoque", "Mexer no estoque todo (Granifer Cnc e Promaquins, cadastrar itens, unidade, mínimo)"], ["compras", "Ver e mexer em Compras (lista de compras e pedidos)"], ["agenda", "Marcar compromissos na agenda"], ["clientes", "Cadastrar clientes"]];
+  const EXTRA_PERMS = [["estoque", "Mexer no estoque todo (Granifer Cnc e Promaquins, cadastrar itens, unidade, mínimo)"], ["compras", "Ver e mexer em Compras (lista de compras, pedidos e planilhas — elétrica, estrutura e tudo)"], ["baixa", "Dar baixa do material das máquinas no estoque"], ["agenda", "Marcar compromissos na agenda"], ["clientes", "Cadastrar clientes"]];
   const isAdmin = () => DB.user && DB.user.role === "admin";
 
   const STAGES = [
