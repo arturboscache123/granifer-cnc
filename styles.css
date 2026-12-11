@@ -268,3 +268,7 @@ table tfoot td{border-top:2px solid var(--line);background:#f9fafb}
   table.rep-t{font-size:11px}.rep .tbl-wrap>table{min-width:0}
 }
 @media print{.toast,.newver{display:none!important}table.rep-t td:nth-child(2){min-width:230px}}
+/* agenda por pessoa */
+.agp{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:-2px 0 12px}
+.agp-l{font-weight:700;font-size:13px;color:var(--mute);margin-right:4px}
+@media print{.agp,.agtabs,.legend{display:none!important}.cal-d{min-height:70px}}

@@ -2,7 +2,7 @@
 (function () {
   const CFG = window.RBI_CONFIG || {};
   const LS_KEY = "rbi_db_v1";
-  const COLLS = ["meta", "users", "models", "items", "bom", "templates", "clients", "machines", "purchases", "moves", "log", "photos", "docs", "maint", "suppliers"];
+  const COLLS = ["meta", "users", "models", "items", "bom", "templates", "clients", "machines", "purchases", "moves", "log", "photos", "docs", "maint", "suppliers", "appts"];
 
   const DB = {
     mode: CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY && !/COLE_AQUI/.test(CFG.SUPABASE_ANON_KEY) ? "supabase" : "local",

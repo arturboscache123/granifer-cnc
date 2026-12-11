@@ -14,10 +14,10 @@
   // ---------------- papéis e permissões ----------------
   const ROLES = {
     admin: { label: "Administrador", perms: ["*"] },
-    compras: { label: "Gerente / Diretor (compras e planejamento)", perms: ["maq.*", "compras", "estoque", "estoque.rafael", "baixa", "clientes", "ck.*", "bom.estrutura", "foto", "docs", "manut"] },
+    compras: { label: "Gerente / Diretor (compras e planejamento)", perms: ["maq.*", "compras", "estoque", "estoque.rafael", "baixa", "clientes", "ck.*", "bom.estrutura", "foto", "docs", "manut", "agenda"] },
     estrutura: { label: "Estrutura e mecânica", perms: ["ck.material", "ck.estrutura", "maq.estrutura", "estoque.rafael", "bom.estrutura", "foto", "docs"] },
     eletrica: { label: "Montagem elétrica", perms: ["ck.material", "ck.eletrica", "ck.testes", "maq.eletrica", "foto", "manut"] },
-    instalador: { label: "Instalação", perms: ["ck.expedicao", "ck.instalacao", "maq.instalacao", "foto", "manut"] },
+    instalador: { label: "Instalação", perms: ["ck.expedicao", "ck.instalacao", "maq.instalacao", "foto", "manut", "agenda"] },
     leitura: { label: "Somente consulta", perms: [] },
     pendente: { label: "Aguardando aprovação", perms: [] },
   };
@@ -751,7 +751,38 @@
     ["instalacao", "🛠 Instalação"],
     ["manut", "🔧 Manutenção"],
   ];
-  let agSet = null;
+  let agSet = null, agPessoa = null;
+  const AP_TYPES = ["Instalação", "Visita técnica", "Manutenção", "Assistência técnica", "Treinamento", "Reunião", "Outro"];
+  const AP_COLOR = { "Instalação": "#16a34a", "Visita técnica": "#0891b2", "Manutenção": "#db2777", "Assistência técnica": "#ea580c", "Treinamento": "#7c3aed", "Reunião": "#64748b", "Outro": "#475569" };
+  const AP_EQUIP = ["Serra-ponte", "CNC Router Slim", "CNC Router Master", "Polidora", "Fresadora", "Ponte rolante", "Compressor", "Outro equipamento"];
+  const AP_STATUS = ["Agendado", "Concluído", "Cancelado"];
+  const techs = () => DB.all("users").filter((u) => u.active !== false && (u.tech || u.role === "instalador")).sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+  const firstName = (n) => (n || "").trim().split(/\s+/)[0].toLowerCase();
+  const nameIn = (txt, u) => { const f = firstName(u.name); return !!f && f.length > 2 && (txt || "").toLowerCase().split(/[^a-zà-ú]+/).includes(f); };
+  function apptEvents() {
+    const out = [];
+    DB.all("appts").forEach((a) => {
+      if (!a.date) return;
+      const end = a.endDate && a.endDate > a.date ? a.endDate : a.date; let d = a.date;
+      for (let i = 0; i < 60 && d <= end; i++) {
+        out.push({ date: d, label: a.type || "Compromisso", color: AP_COLOR[a.type] || "#475569", appt: a, done: a.status === "Concluído" || a.status === "Cancelado", cancel: a.status === "Cancelado", key: "appt", setor: "pessoas", person: a.person });
+        d = addDays(d, 1);
+      }
+    });
+    return out;
+  }
+  function personEvents(u) {
+    const ev = apptEvents().filter((e) => e.person === u.id);
+    events().forEach((e) => {
+      if (e.key === "installDate" && nameIn(e.m.installer, u)) ev.push(e);
+      else if (e.key === "maint") { const x = DB.all("maint").find((y) => y.machine === e.m.id && y.date === e.date); if (x && nameIn(x.tech, u)) ev.push(e); }
+    });
+    return ev;
+  }
+  const evHref = (e) => e.appt ? `javascript:A.editAppt('${e.appt.id}')` : `#/maquina/${e.m.id}`;
+  const evWhat = (e) => e.appt ? [e.appt.equip, e.appt.machine ? (DB.get("machines", e.appt.machine) || {}).number : ""].filter(Boolean).join(" · ") : e.m.number;
+  const evCli = (e) => e.appt ? (e.appt.client ? clientName(e.appt.client) : e.appt.clientName || "") : clientName(e.m.client);
+  const evWho = (e) => e.appt ? ((DB.get("users", e.appt.person) || {}).name || "") : "";
   function agDefault() { const r = (DB.user || {}).role; return r === "estrutura" ? "estrutura" : r === "eletrica" ? "eletrica" : r === "instalador" ? "instalacao" : ""; }
   function events() {
     const out = [];
@@ -782,27 +813,33 @@
     const [y, mo] = calMonth.split("-").map(Number);
     const first = new Date(y, mo - 1, 1), start = new Date(first);
     start.setDate(1 - ((first.getDay() + 6) % 7));
-    const all = events();
-    const evs = agSet ? all.filter((e) => e.setor === agSet).concat(workPeriods(agSet)) : all;
+    const all = events().concat(apptEvents());
+    const pu = agPessoa ? DB.get("users", agPessoa) : null; if (agPessoa && !pu) agPessoa = null;
+    const evs = pu ? personEvents(pu) : agSet ? all.filter((e) => e.setor === agSet || (e.appt && ({ "Instalação": "instalacao", "Manutenção": "manut", "Assistência técnica": "manut" })[e.appt.type] === agSet)).concat(workPeriods(agSet)) : all;
+    const tl = techs(), canAp = can("agenda");
+    const pcnt = (u) => new Set(personEvents(u).filter((e) => !e.done && e.date >= today()).map((e) => e.appt ? e.appt.id : e.key + e.m.id + e.date)).size;
     const cnt = (k) => all.filter((e) => e.setor === k && !e.done && e.date >= today()).length;
     let cells = "";
     for (let i = 0; i < 42; i++) {
       const d = new Date(start); d.setDate(start.getDate() + i);
       const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
       const de = evs.filter((e) => e.date === iso);
-      cells += `<div class="cal-d ${d.getMonth() !== mo - 1 ? "out" : ""} ${iso === today() ? "today" : ""}"><span class="n">${d.getDate()}</span>${de.map((e) => `<a href="#/maquina/${e.m.id}" class="ev ${e.done ? "done" : ""} ${e.period ? "per" : ""}" style="border-color:${e.color}${e.period ? ";background:" + e.color + "22" : ""}" title="${esc(e.label + " · " + e.m.number + " · " + clientName(e.m.client))}">${e.period ? esc(e.m.number + " · " + (clientName(e.m.client) || modelName(e.m.model))) : esc(e.label) + " · " + esc(e.m.number)}</a>`).join("")}</div>`;
+      cells += `<div class="cal-d ${d.getMonth() !== mo - 1 ? "out" : ""} ${iso === today() ? "today" : ""}"><span class="n">${d.getDate()}</span>${de.map((e) => e.appt ? `<a href="${evHref(e)}" class="ev ${e.done ? "done" : ""}" style="border-color:${e.color}" title="${esc(e.label + " · " + evWhat(e) + " · " + evCli(e) + (evWho(e) ? " · " + evWho(e) : "") + (e.appt.time ? " · " + e.appt.time : ""))}">${e.appt.time && e.date === e.appt.date ? esc(e.appt.time) + " " : ""}${pu ? "" : esc(firstName(evWho(e)).replace(/^./, (c) => c.toUpperCase())) + " · "}${esc(e.appt.equip || e.label)}${evCli(e) ? " · " + esc(evCli(e)) : ""}</a>` : `<a href="#/maquina/${e.m.id}" class="ev ${e.done ? "done" : ""} ${e.period ? "per" : ""}" style="border-color:${e.color}${e.period ? ";background:" + e.color + "22" : ""}" title="${esc(e.label + " · " + e.m.number + " · " + clientName(e.m.client))}">${e.period ? esc(e.m.number + " · " + (clientName(e.m.client) || modelName(e.m.model))) : esc(e.label) + " · " + esc(e.m.number)}</a>`).join("")}</div>`;
     }
     const t = today();
-    const upcoming = evs.filter((e) => e.date >= t && !e.done && !e.period).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 40);
+    const seenAp = new Set();
+    const upcoming = evs.filter((e) => e.date >= t && !e.done && !e.period).sort((a, b) => a.date.localeCompare(b.date)).filter((e) => !e.appt || (!seenAp.has(e.appt.id) && seenAp.add(e.appt.id))).slice(0, 40);
     el.innerHTML = `
-      <div class="page-head"><h1>Agenda${agSet ? " — " + esc(AG_SET.find((x) => x[0] === agSet)[1].replace(/^\S+\s/, "")) : ""}</h1><div class="legend">${Object.values(EV).filter((e) => !agSet || e.setor === agSet).concat(!agSet || agSet === "manut" ? [{ label: "Manutenção", color: "#db2777" }, { label: "Próxima preventiva", color: "#f472b6" }] : []).concat(agSet === "estrutura" || agSet === "eletrica" ? [{ label: "Dias de montagem (previsto pela fila)", color: "#f59e0b55" }] : []).map((e) => `<span><i style="background:${e.color}"></i>${e.label}</span>`).join("")}</div></div>
-      <div class="seg chips agtabs">${AG_SET.map(([k, l]) => `<button class="${agSet === k ? "on" : ""}" onclick="A.agSet('${k}')">${l}${k && cnt(k) ? ` <span class="navcount">${cnt(k)}</span>` : ""}</button>`).join("")}</div>
+      <div class="page-head"><h1>Agenda${pu ? " — " + esc(pu.name) : agSet ? " — " + esc(AG_SET.find((x) => x[0] === agSet)[1].replace(/^\S+\s/, "")) : ""}</h1><div class="legend">${Object.values(EV).filter((e) => !agSet || e.setor === agSet).concat(!agSet || agSet === "manut" ? [{ label: "Manutenção", color: "#db2777" }, { label: "Próxima preventiva", color: "#f472b6" }] : []).concat(agSet === "estrutura" || agSet === "eletrica" ? [{ label: "Dias de montagem (previsto pela fila)", color: "#f59e0b55" }] : []).map((e) => `<span><i style="background:${e.color}"></i>${e.label}</span>`).join("")}</div></div>
+      <div class="seg chips agtabs">${AG_SET.map(([k, l]) => `<button class="${!pu && agSet === k ? "on" : ""}" onclick="A.agSet('${k}')">${l}${k && cnt(k) ? ` <span class="navcount">${cnt(k)}</span>` : ""}</button>`).join("")}</div>
+      <div class="agp"><span class="agp-l">👷 Engenheiros e técnicos:</span>${tl.map((u) => `<button class="btn ${agPessoa === u.id ? "primary" : ""}" onclick="A.agPessoa('${u.id}')">${esc(u.name)}${pcnt(u) ? ` <span class="navcount">${pcnt(u)}</span>` : ""}</button>`).join(" ") || `<span class="muted small">ninguém marcado ainda${isAdmin() ? ` — em <a href="#/usuarios">Usuários</a>, marque “Engenheiro / técnico”` : ""}</span>`}
+        <span class="grow"></span>${canAp ? `<button class="btn primary" onclick="A.editAppt('','${pu ? pu.id : ""}')">+ Novo compromisso</button>` : ""}${pu ? ` <button class="btn noprint" onclick="window.print()">🖨 Imprimir</button>` : ""}</div>
       <div class="card">
         <div class="cal-head"><button class="btn" onclick="A.cal(-1)">‹</button><h2>${first.toLocaleDateString("pt-BR", { month: "long", year: "numeric" })}</h2><button class="btn" onclick="A.cal(1)">›</button><button class="btn ghost" onclick="A.cal(0)">Hoje</button></div>
         <div class="cal"><div class="cal-w">Seg</div><div class="cal-w">Ter</div><div class="cal-w">Qua</div><div class="cal-w">Qui</div><div class="cal-w">Sex</div><div class="cal-w">Sáb</div><div class="cal-w">Dom</div>${cells}</div>
-        <p class="muted small">As datas vêm de cada máquina (aba Dados e prazos). Riscado = já concluído.${agSet === "estrutura" || agSet === "eletrica" ? " As faixas claras são os dias de montagem previstos na <a href=\"#/fila\">Fila de produção</a>." : ""}</p>
+        <p class="muted small">${pu ? "Compromissos de " + esc(pu.name) + " (instalações, visitas, assistências) e as instalações/manutenções de máquinas em que o nome dele aparece como instalador ou técnico. Toque num compromisso para abrir. " : "As datas vêm de cada máquina (aba Dados e prazos) e dos compromissos dos engenheiros e técnicos. "}Riscado = já concluído.${agSet === "estrutura" || agSet === "eletrica" ? " As faixas claras são os dias de montagem previstos na <a href=\"#/fila\">Fila de produção</a>." : ""}</p>
       </div>
-      <div class="card"><h2>Próximos compromissos</h2>${upcoming.length ? `<div class="tbl-wrap"><table><thead><tr><th>Data</th><th>O quê</th><th>Máquina</th><th>Cliente</th><th>Faltam</th></tr></thead><tbody>${upcoming.map((e) => `<tr onclick="location.hash='#/maquina/${e.m.id}'"><td>${fmtD(e.date)}</td><td><span class="dot" style="background:${e.color}"></span>${esc(e.label)}</td><td>${esc(e.m.number)} ${modelBadge(e.m.model)}</td><td>${esc(clientName(e.m.client))}</td><td>${daysBetween(t, e.date)} dias</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">Nada pendente.</p>`}</div>`;
+      <div class="card printable"><h2>Próximos compromissos${pu ? " de " + esc(pu.name) : ""}</h2>${upcoming.length ? `<div class="tbl-wrap"><table><thead><tr><th>Data</th><th>O quê</th><th>Equipamento / máquina</th><th>Cliente</th>${pu ? "<th>Local</th>" : "<th>Quem</th>"}<th>Faltam</th></tr></thead><tbody>${upcoming.map((e) => `<tr onclick="location.href='${evHref(e)}'"><td>${fmtD(e.date)}${e.appt && e.appt.time ? " " + esc(e.appt.time) : ""}${e.appt && e.appt.endDate > e.appt.date ? ` → ${fmtD(e.appt.endDate)}` : ""}</td><td><span class="dot" style="background:${e.color}"></span>${esc(e.label)}</td><td>${e.appt ? esc(evWhat(e)) : `${esc(e.m.number)} ${modelBadge(e.m.model)}`}</td><td>${esc(evCli(e))}</td><td>${pu ? esc(e.appt ? e.appt.place || "" : [ (DB.get("clients", e.m.client) || {}).city ].filter(Boolean).join("")) : esc(evWho(e) || (e.m && e.m.installer) || "")}</td><td>${daysBetween(t, e.date)} dias</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">Nada pendente.</p>`}</div>`;
   }
 
   // ======================================================
@@ -1774,7 +1811,45 @@
     },
 
     // agenda
-    agSet(k) { agSet = k; route(); },
+    agSet(k) { agSet = k; agPessoa = null; route(); },
+    agPessoa(id) { agPessoa = agPessoa === id ? null : id; route(); },
+    editAppt(id, person) {
+      const a = id ? DB.get("appts", id) : { person: person || (techs().some((u) => u.id === DB.user.id) ? DB.user.id : ""), date: today(), type: "Instalação", status: "Agendado" };
+      if (!a) return;
+      const ed = can("agenda"), dis = ed ? "" : "disabled";
+      const people = DB.all("users").filter((u) => u.active !== false && u.role !== "pendente").sort((x, y) => (techs().includes(y) ? 1 : 0) - (techs().includes(x) ? 1 : 0) || x.name.localeCompare(y.name));
+      modal(`<form onsubmit="A.saveAppt(event,'${id}')"><h2>${id ? "Compromisso" : "Novo compromisso"}</h2>
+        <div class="fgrid">
+          <label>Responsável (engenheiro / técnico)<select name="person" required ${dis}><option value="">— escolha —</option>${people.map((u) => opt(u.id, u.name, a.person)).join("")}</select></label>
+          <label>Tipo<select name="type" ${dis}>${AP_TYPES.map((x) => opt(x, x, a.type)).join("")}</select></label>
+          <label>Equipamento<input name="equip" list="ap_equip" value="${esc(a.equip || "")}" placeholder="Ex.: Serra-ponte" ${dis}></label>
+          <label>Máquina Granifer (se for uma das nossas)<select name="machine" ${dis}><option value="">— nenhuma —</option>${machines().filter((m) => !m.cancelled).map((m) => opt(m.id, m.number + " · " + clientName(m.client), a.machine)).join("")}</select></label>
+          <label>Cliente cadastrado<select name="client" ${dis}><option value="">— não cadastrado —</option>${DB.all("clients").sort((x, y) => (x.name || "").localeCompare(y.name || "")).map((c) => opt(c.id, (c.code ? c.code + " · " : "") + c.name, a.client)).join("")}</select></label>
+          <label>Cliente (se não cadastrado)<input name="clientName" value="${esc(a.clientName || "")}" ${dis}></label>
+          <label>Data<input type="date" name="date" value="${esc(a.date || "")}" required ${dis}></label>
+          <label>Hora<input type="time" name="time" value="${esc(a.time || "")}" ${dis}></label>
+          <label>Até (se durar mais de um dia)<input type="date" name="endDate" value="${esc(a.endDate || "")}" ${dis}></label>
+          <label>Local / cidade / endereço<input name="place" value="${esc(a.place || "")}" ${dis}></label>
+          <label>Status<select name="status" ${dis}>${AP_STATUS.map((x) => opt(x, x, a.status)).join("")}</select></label>
+        </div>
+        <label>Observações<textarea name="notes" rows="3" ${dis}>${esc(a.notes || "")}</textarea></label>
+        <datalist id="ap_equip">${AP_EQUIP.map((x) => `<option value="${esc(x)}">`).join("")}</datalist>
+        ${a.by ? `<p class="small muted">Criado por ${esc(a.by)}${a.at ? " em " + fmtDT(a.at) : ""}</p>` : ""}
+        <div class="row-actions">${id && ed ? `<button type="button" class="btn danger" onclick="A.delAppt('${id}')">Excluir</button>` : ""}<span class="grow"></span><button type="button" class="btn" onclick="A.close()">${ed ? "Cancelar" : "Fechar"}</button>${ed ? `<button class="btn primary">Salvar</button>` : ""}</div></form>`);
+    },
+    async saveAppt(e, id) {
+      e.preventDefault(); const f = e.target;
+      const a = id ? { ...DB.get("appts", id) } : { id: DB.uid(), by: DB.user.name, at: new Date().toISOString() };
+      ["person", "type", "equip", "machine", "client", "clientName", "date", "time", "endDate", "place", "status", "notes"].forEach((k) => (a[k] = (f[k].value || "").trim()));
+      if (a.endDate && a.endDate < a.date) return alert("A data final não pode ser antes da data de início.");
+      if (a.machine && !a.client) a.client = (DB.get("machines", a.machine) || {}).client || "";
+      const end = a.endDate || a.date;
+      const clash = DB.all("appts").filter((x) => x.id !== a.id && x.person === a.person && x.status === "Agendado" && x.date <= end && (x.endDate || x.date) >= a.date);
+      if (a.status === "Agendado" && clash.length && !confirm(`${(DB.get("users", a.person) || {}).name || "Essa pessoa"} já tem compromisso nesse período:\n${clash.map((x) => fmtD(x.date) + " — " + (x.type || "") + " " + (x.equip || "") + " " + (x.client ? clientName(x.client) : x.clientName || "")).join("\n")}\n\nSalvar mesmo assim?`)) return;
+      await DB.put("appts", a); await DB.log(`Agenda: ${a.type} ${a.equip || ""} ${fmtD(a.date)} — ${(DB.get("users", a.person) || {}).name || ""}`, a.machine || "");
+      closeModal(); toast("Compromisso salvo"); route();
+    },
+    async delAppt(id) { if (!confirm("Excluir este compromisso?")) return; await DB.del("appts", id); closeModal(); route(); },
     cal(d) {
       if (d === 0) calMonth = today().slice(0, 7);
       else { const [y, m] = calMonth.split("-").map(Number); const x = new Date(y, m - 1 + d, 1); calMonth = `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}`; }
@@ -2056,13 +2131,14 @@
         <label>Perfil<select name="role">${Object.entries(ROLES).map(([k, r]) => opt(k, r.label, u.role)).join("")}</select></label>
         <label>${id ? "Nova senha (deixe em branco para manter)" : sb ? "Senha (opcional — se deixar em branco, a pessoa cria a própria em “Criar conta”)" : "Senha"}<input name="pass" type="text" autocomplete="new-password" ${id || sb ? "" : "required"} minlength="${sb ? 6 : 4}"></label>
         ${sb ? `<p class="hint">A pessoa entra com este e-mail e a senha que você definir. Passe a senha para ela pessoalmente ou pelo WhatsApp.</p>` : ""}
+        <label class="row-check"><input type="checkbox" name="tech" ${u.tech ? "checked" : ""}> Engenheiro / técnico (tem agenda própria de instalações e visitas)</label>
         <label class="row-check"><input type="checkbox" name="active" ${u.active !== false ? "checked" : ""}> Ativo</label>
         <div class="row-actions">${id && id !== DB.user.id ? `<button type="button" class="btn danger" onclick="A.delUser('${id}')">Excluir</button>` : ""}<span class="grow"></span><button type="button" class="btn" onclick="A.close()">Cancelar</button><button class="btn primary">Salvar</button></div></form>`);
     },
     async saveUser(e, id) {
       e.preventDefault(); const f = e.target;
       const u = id ? { ...DB.get("users", id) } : { id: DB.uid() };
-      u.name = f.name.value.trim(); u.login = f.login.value.trim(); u.role = f.role.value; u.active = f.active.checked;
+      u.name = f.name.value.trim(); u.login = f.login.value.trim(); u.role = f.role.value; u.active = f.active.checked; u.tech = f.tech.checked;
       if (DB.all("users").some((x) => x.login.toLowerCase() === u.login.toLowerCase() && x.id !== u.id)) return alert("Login já usado.");
       if (id === DB.user.id && u.role !== "admin") return alert("Você não pode tirar o seu próprio acesso de administrador.");
       const np = f.pass ? f.pass.value : "";
